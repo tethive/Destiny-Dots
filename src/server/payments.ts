@@ -3,6 +3,7 @@ import crypto from "node:crypto";
 import Razorpay from "razorpay";
 import type { BillingInterval, Scope } from "@/generated/prisma/client";
 import { db } from "@/lib/db";
+import { defaultPrices, type Prices } from "@/lib/pricing";
 import { sendEmail } from "@/lib/email";
 import {
   paymentFailedTemplate,
@@ -49,13 +50,25 @@ function razorpay() {
 /* Pricing                                                                     */
 /* -------------------------------------------------------------------------- */
 
-/** Price for a one-off unlock: a specific override if present, else the default for the scope. */
+/** The active default price for a scope, with no per-item override. */
+export async function defaultPriceFor(scope: "PATH" | "DOT") {
+  return db.price.findFirst({ where: { scope, scopeId: null, isActive: true } });
+}
+
+/**
+ * Price for a one-off unlock: a specific override if present, else the scope default.
+ *
+ * Returns null when neither exists rather than throwing. It used to throw, which
+ * took down every page that merely *displays* a price — the path roadmap, the
+ * dot pages, Pricing, Billing — because a page that shows "unlock from ₹149"
+ * should not 500 when an admin deactivates a price row.
+ *
+ * Callers that take money must still refuse: see `createOneOffCheckout`. An
+ * Order needs a real `priceId`, so there is nothing safe to fall back to there.
+ */
 export async function priceFor(scope: "PATH" | "DOT", scopeId: string) {
   const specific = await db.price.findFirst({ where: { scope, scopeId, isActive: true } });
-  if (specific) return specific;
-  const fallback = await db.price.findFirst({ where: { scope, scopeId: null, isActive: true } });
-  if (!fallback) throw new Error(`No price configured for ${scope}`);
-  return fallback;
+  return specific ?? (await defaultPriceFor(scope));
 }
 
 export async function validateCoupon(code: string | undefined, scope: Scope, scopeId?: string) {
@@ -134,6 +147,11 @@ export async function createOneOffCheckout(input: {
   couponCode?: string;
 }): Promise<CheckoutSession | { error: string }> {
   const price = await priceFor(input.scope, input.scopeId);
+  if (!price) {
+    // A misconfiguration, not a user error: never guess an amount to charge.
+    console.error(`[payments] no active price for ${input.scope} ${input.scopeId}; refusing checkout`);
+    return { error: "This isn't on sale right now. Please try again later." };
+  }
   const { coupon, error } = await validateCoupon(input.couponCode, input.scope, input.scopeId);
   if (error) return { error };
   const amountInr = coupon ? applyDiscount(price.amountInr, coupon.discountPct) : price.amountInr;
@@ -418,17 +436,24 @@ export function verifyWebhookSignature(rawBody: string, signature: string | null
   return safeEqualHex(crypto.createHmac("sha256", secret).update(rawBody).digest("hex"), signature);
 }
 
-/** Display prices for paywalls (defaults; per-path/dot overrides apply at checkout). */
-export async function displayPrices(pathId?: string, dotId?: string) {
+/**
+ * Display prices for paywalls (defaults; per-path/dot overrides apply at checkout).
+ *
+ * Falls back to `defaultPrices`, which is the same `pricing` block in
+ * `src/lib/pricing.ts` that `prisma/seed.ts` writes into the database — so the
+ * figure shown without a price row is the one seeding would create, not an
+ * invented number. Checkout still refuses until the row exists.
+ */
+export async function displayPrices(pathId?: string, dotId?: string): Promise<Prices> {
   const [plans, dot, path] = await Promise.all([
     db.plan.findMany({ where: { isActive: true } }),
-    dotId ? priceFor("DOT", dotId) : db.price.findFirst({ where: { scope: "DOT", scopeId: null } }),
-    pathId ? priceFor("PATH", pathId) : db.price.findFirst({ where: { scope: "PATH", scopeId: null } }),
+    dotId ? priceFor("DOT", dotId) : defaultPriceFor("DOT"),
+    pathId ? priceFor("PATH", pathId) : defaultPriceFor("PATH"),
   ]);
   return {
-    dot: dot?.amountInr ?? 149,
-    path: path?.amountInr ?? 599,
-    monthly: plans.find((p) => p.interval === "MONTHLY")?.priceInr ?? 299,
-    yearly: plans.find((p) => p.interval === "YEARLY")?.priceInr ?? 1999,
+    dot: dot?.amountInr ?? defaultPrices.dot,
+    path: path?.amountInr ?? defaultPrices.path,
+    monthly: plans.find((p) => p.interval === "MONTHLY")?.priceInr ?? defaultPrices.monthly,
+    yearly: plans.find((p) => p.interval === "YEARLY")?.priceInr ?? defaultPrices.yearly,
   };
 }
