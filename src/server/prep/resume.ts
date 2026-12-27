@@ -1,6 +1,4 @@
 import "server-only";
-import mammoth from "mammoth";
-import { PDFParse } from "pdf-parse";
 import { z } from "zod";
 import { aiEnabled } from "@/lib/ai";
 import { db } from "@/lib/db";
@@ -44,11 +42,22 @@ export function isResumeMime(mime: string): mime is ResumeMime {
  */
 export async function extractText(bytes: Uint8Array, mime: ResumeMime): Promise<{ text: string; method: string }> {
   try {
+    // mammoth and pdf-parse are loaded here rather than at the top of the file.
+    // Both are in serverExternalPackages, so they are required from node_modules
+    // at runtime instead of being bundled; importing them at module scope put
+    // them in the module graph of every page that touches this file, including
+    // ones that only read rows (/interview and /interview/cv), and a failure to
+    // resolve them there took the whole page down with a 500 before it could
+    // even redirect an anonymous visitor to the login screen. Loading them at
+    // the point of use means only an actual upload can be affected, and the
+    // catch below turns that into "could not read the file" for the student.
     if (RESUME_MIMES[mime] === "docx") {
+      const { default: mammoth } = await import("mammoth");
       const result = await mammoth.extractRawText({ buffer: Buffer.from(bytes) });
       return { text: (result.value ?? "").trim(), method: "docx" };
     }
 
+    const { PDFParse } = await import("pdf-parse");
     const parser = new PDFParse({ data: bytes });
     try {
       const result = await parser.getText();
