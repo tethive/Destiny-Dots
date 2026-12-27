@@ -8,8 +8,7 @@ import { liveDomains, type DomainTag } from "@/lib/catalog";
 import { db } from "@/lib/db";
 import { requireUser } from "@/lib/session";
 import { cn } from "@/lib/utils";
-import { getPublishedPaths, levelName } from "@/server/catalog";
-import { getCompletedDotIds } from "@/server/learning";
+import { donePerPath, getPublishedPathsForBrowse, levelName, pathIdsMatchingDotTitle } from "@/server/catalog";
 
 export const metadata: Metadata = { title: "Explore paths" };
 
@@ -19,17 +18,20 @@ export default async function ExplorePage(props: PageProps<"/explore">) {
   const domainFilter = typeof sp.domain === "string" ? sp.domain : undefined;
   const q = typeof sp.q === "string" ? sp.q.trim().toLowerCase() : "";
 
-  const [paths, enrollments, completed] = await Promise.all([
-    getPublishedPaths(),
+  const [paths, enrollments, done, matchedByDot] = await Promise.all([
+    getPublishedPathsForBrowse(),
     db.enrollment.findMany({ where: { userId: user.id }, select: { pathId: true } }),
-    getCompletedDotIds(user.id),
+    donePerPath(user.id),
+    // Only search dot titles when something was actually typed.
+    q ? pathIdsMatchingDotTitle(q) : Promise.resolve(new Set<string>()),
   ]);
   const enrolled = new Set(enrollments.map((e) => e.pathId));
 
   const filtered = paths.filter((p) => {
     if (domainFilter && p.domainTag !== domainFilter) return false;
     if (!q) return true;
-    return [p.title, p.summary, ...p.roles, ...p.dots.map((d) => d.title)].some((s) => s.toLowerCase().includes(q));
+    if (matchedByDot.has(p.id)) return true;
+    return [p.title, p.summary, ...p.roles].some((s) => s.toLowerCase().includes(q));
   });
 
   const chip = (key: string, href: string, active: boolean, children: React.ReactNode) => (
@@ -82,7 +84,7 @@ export default async function ExplorePage(props: PageProps<"/explore">) {
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
           {filtered.map((p) => {
             const tag = p.domainTag as DomainTag;
-            const done = p.dots.filter((d) => completed.has(d.id)).length;
+            const doneCount = done.get(p.id) ?? 0;
             const isEnrolled = enrolled.has(p.id);
             return (
               <Link
@@ -102,13 +104,13 @@ export default async function ExplorePage(props: PageProps<"/explore">) {
                 <p className="mt-4 font-semibold">{p.title}</p>
                 <p className="mt-1 line-clamp-2 text-sm text-muted-foreground">{p.summary}</p>
                 <div className="mt-auto flex flex-wrap gap-x-3 gap-y-1 pt-4 text-xs text-muted-foreground">
-                  <span className="inline-flex items-center gap-1"><Layers className="size-3.5" /> {p.dots.length} dots</span>
+                  <span className="inline-flex items-center gap-1"><Layers className="size-3.5" /> {p._count.dots} dots</span>
                   <span className="inline-flex items-center gap-1"><Clock className="size-3.5" /> {p.duration}</span>
                   <span>{levelName(p.level)}</span>
                 </div>
-                {done > 0 && (
+                {doneCount > 0 && p._count.dots > 0 && (
                   <div className="mt-3 h-1.5 overflow-hidden rounded-full bg-muted">
-                    <div className="d-solid h-full rounded-full" style={{ width: `${(done / p.dots.length) * 100}%` }} />
+                    <div className="d-solid h-full rounded-full" style={{ width: `${(doneCount / p._count.dots) * 100}%` }} />
                   </div>
                 )}
               </Link>

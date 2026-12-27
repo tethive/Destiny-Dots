@@ -26,7 +26,7 @@ export default async function RecommendationsPage(props: PageProps<"/onboarding/
       </p>
 
       <div className="mt-10 grid gap-4 md:grid-cols-3">
-        {recs.map(({ path, reason, hours }, i) => {
+        {recs.map(({ path, reason, hours, dots }, i) => {
           const domain = getDomain(path.domainTag)!;
           return (
             <div
@@ -41,7 +41,7 @@ export default async function RecommendationsPage(props: PageProps<"/onboarding/
               <p className="mt-1 text-sm text-muted-foreground">{path.summary}</p>
               <ul className="mt-4 space-y-1.5 text-sm text-muted-foreground">
                 <li className="flex items-center gap-2">
-                  <Layers className="size-4" /> {path.dots.length} dots · {levelName(path.level)}
+                  <Layers className="size-4" /> {dots} dots · {levelName(path.level)}
                 </li>
                 <li className="flex items-center gap-2">
                   <Clock className="size-4" /> {path.duration} · ~{hours}h

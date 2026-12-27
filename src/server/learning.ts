@@ -1,8 +1,12 @@
 import "server-only";
 import { cache } from "react";
 import { Award, Bookmark, Flame, Footprints, GraduationCap, ListChecks, Map as MapIcon, Medal, Rocket, ScrollText, type LucideIcon } from "lucide-react";
+import type { Level as DbLevel } from "@/generated/prisma/client";
 import { db } from "@/lib/db";
-import { getPublishedPaths, type PathWithDots } from "@/server/catalog";
+import {
+  donePerPath, earnedCertifications, getPublishedPathsBare, nextDotPerPath, pathTotals,
+  type NextDot,
+} from "@/server/catalog";
 
 /* -------------------------------------------------------------------------- */
 /* Progress                                                                    */
@@ -13,36 +17,62 @@ export const getCompletedDotIds = cache(async (userId: string) => {
   return new Set(rows.map((r) => r.dotId));
 });
 
+export type EnrolledPath = {
+  id: string;
+  slug: string;
+  title: string;
+  summary: string;
+  domainTag: string;
+  level: DbLevel;
+  duration: string;
+};
+
 export type PathProgress = {
-  path: PathWithDots;
+  path: EnrolledPath;
   done: number;
   total: number;
   percent: number;
-  nextDot: PathWithDots["dots"][number] | null;
+  nextDot: NextDot | null;
   lastActivityAt: Date;
   enrolledAt: Date;
   completedAt: Date | null;
 };
 
 export const getMyPaths = cache(async (userId: string): Promise<PathProgress[]> => {
-  const [enrollments, completed, published] = await Promise.all([
-    db.enrollment.findMany({ where: { userId }, orderBy: { lastActivityAt: "desc" } }),
-    getCompletedDotIds(userId),
-    getPublishedPaths(),
+  const enrollments = await db.enrollment.findMany({
+    where: { userId },
+    orderBy: { lastActivityAt: "desc" },
+  });
+  const pathIds = enrollments.map((e) => e.pathId);
+  if (pathIds.length === 0) return [];
+
+  // Counts and the next dot come from Postgres: no dot rows cross the wire.
+  const [paths, done, totals, nextDots] = await Promise.all([
+    db.careerPath.findMany({
+      where: { id: { in: pathIds }, isPublished: true },
+      select: {
+        id: true, slug: true, title: true, summary: true,
+        domainTag: true, level: true, duration: true,
+      },
+    }),
+    donePerPath(userId),
+    pathTotals(),
+    nextDotPerPath(userId, pathIds),
   ]);
-  const byId = new Map(published.map((p) => [p.id, p]));
+  const byId = new Map(paths.map((p) => [p.id, p]));
+
   return enrollments
     .map((e) => {
       const path = byId.get(e.pathId);
       if (!path) return null;
-      const done = path.dots.filter((d) => completed.has(d.id)).length;
-      const total = path.dots.length;
+      const doneCount = done.get(path.id) ?? 0;
+      const total = totals.get(path.id)?.dots ?? 0;
       return {
         path,
-        done,
+        done: doneCount,
         total,
-        percent: total ? Math.round((done / total) * 100) : 0,
-        nextDot: path.dots.find((d) => !completed.has(d.id)) ?? null,
+        percent: total ? Math.round((doneCount / total) * 100) : 0,
+        nextDot: nextDots.get(path.id) ?? null,
         lastActivityAt: e.lastActivityAt,
         enrolledAt: e.enrolledAt,
         completedAt: e.completedAt,
@@ -114,7 +144,7 @@ export const getAchievements = cache(async (userId: string): Promise<Achievement
   ]);
   const dots = completed.size;
   const pathsDone = myPaths.filter((p) => p.total > 0 && p.done === p.total).length;
-  const certDots = myPaths.flatMap((p) => p.path.dots.filter((d) => d.certification && completed.has(d.id))).length;
+  const certDots = (await earnedCertifications(userId)).length;
 
   const defs: Omit<Achievement, "unlocked">[] = [
     { id: "first-step", title: "First step", description: "Enrol in your first path", icon: Footprints, current: Math.min(myPaths.length, 1), target: 1 },
@@ -138,10 +168,11 @@ export const getAchievements = cache(async (userId: string): Promise<Achievement
 
 /** Rule-based picks from the onboarding answers. */
 export const getRecommendations = cache(async (userId: string, limit = 3) => {
-  const [profile, published, enrollments] = await Promise.all([
+  const [profile, published, enrollments, totals] = await Promise.all([
     db.profile.findUnique({ where: { userId } }),
-    getPublishedPaths(),
+    getPublishedPathsBare(),
     db.enrollment.findMany({ where: { userId }, select: { pathId: true } }),
+    pathTotals(),
   ]);
   const enrolled = new Set(enrollments.map((e) => e.pathId));
   const interests = new Set(profile?.domainInterests ?? []);
@@ -165,10 +196,10 @@ export const getRecommendations = cache(async (userId: string, limit = 3) => {
         score += 3;
         reasons.push("Builds on experience");
       }
-      const hours = p.dots.reduce((n, d) => n + d.hours, 0);
+      const hours = totals.get(p.id)?.hours ?? 0;
       if (time === "UNDER_5" && hours < 140) score += 2;
       if (time === "OVER_10" && hours >= 140) score += 2;
-      return { path: p, score, reason: reasons[0] ?? "Popular career path", hours };
+      return { path: p, score, reason: reasons[0] ?? "Popular career path", hours, dots: totals.get(p.id)?.dots ?? 0 };
     })
     .sort((a, b) => b.score - a.score || a.hours - b.hours);
 

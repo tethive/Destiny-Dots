@@ -2,6 +2,7 @@ import "server-only";
 import { cache } from "react";
 import { sharedModules } from "@/content/curriculum";
 import { buildCurriculum } from "@/content/curriculum-build";
+import { Prisma } from "@/generated/prisma/client";
 import { db } from "@/lib/db";
 
 /**
@@ -60,38 +61,43 @@ const topicIndex = cache(async (prefix?: string) => {
   return byTopic;
 });
 
-/** Per-topic counts for the overview, without loading a single dot body. */
+/**
+ * Per-topic and per-module counts for the overview, aggregated in Postgres.
+ *
+ * This used to group by ["topicKey", "pathId"] with no aggregate, which returns
+ * one row per distinct pair — about 3,800 of them, 260 KB on the wire, on every
+ * load of the curriculum page. Postgres can count them instead.
+ *
+ * A topicKey is `<MODULE>.<NN>`, so the module is everything before the dot.
+ */
 const topicKeyIndex = cache(async () => {
-  const [all, withResources] = await Promise.all([
-    db.dot.groupBy({ by: ["topicKey", "pathId"], where: { topicKey: { not: null } } }),
+  const [perTopic, perModule, withResources] = await Promise.all([
+    db.dot.groupBy({ by: ["topicKey"], where: { topicKey: { not: null } }, _count: { _all: true } }),
+    db.$queryRaw<{ code: string; paths: bigint }[]>(Prisma.sql`
+      SELECT split_part("topicKey", '.', 1) AS code, COUNT(DISTINCT "pathId") AS paths
+      FROM "Dot" WHERE "topicKey" IS NOT NULL GROUP BY 1
+    `),
     db.dot.groupBy({ by: ["topicKey"], where: { topicKey: { not: null }, resources: { some: {} } } }),
   ]);
-  const covered = new Set(withResources.map((d) => d.topicKey));
-  const byTopic = new Map<string, { dotCount: number; pathIds: Set<string>; covered: boolean }>();
-  for (const d of all) {
-    const key = d.topicKey!;
-    const entry = byTopic.get(key) ?? { dotCount: 0, pathIds: new Set<string>(), covered: covered.has(key) };
-    entry.dotCount += 1;
-    entry.pathIds.add(d.pathId);
-    byTopic.set(key, entry);
-  }
-  return byTopic;
+  return {
+    dotsByTopic: new Map(perTopic.map((d) => [d.topicKey!, d._count._all])),
+    pathsByModule: new Map(perModule.map((r) => [r.code, Number(r.paths)])),
+    covered: new Set(withResources.map((d) => d.topicKey)),
+  };
 });
 
 export async function moduleOverview(): Promise<ModuleRow[]> {
-  const index = await topicKeyIndex();
+  const { dotsByTopic, pathsByModule, covered } = await topicKeyIndex();
   return sharedModules.map((m) => {
     const keys = m.topics.map((_, i) => `${m.code}.${String(i + 1).padStart(2, "0")}`);
-    const rows = keys.map((k) => index.get(k));
-    const paths = new Set<string>();
-    for (const r of rows) r?.pathIds.forEach((p) => paths.add(p));
     return {
       code: m.code,
       name: m.name,
       topics: m.topics.length,
-      covered: rows.filter((r) => r?.covered).length,
-      dots: rows.reduce((n, r) => n + (r?.dotCount ?? 0), 0),
-      paths: paths.size,
+      covered: keys.filter((k) => covered.has(k)).length,
+      dots: keys.reduce((n, k) => n + (dotsByTopic.get(k) ?? 0), 0),
+      // Distinct paths across the whole module code, counted by Postgres.
+      paths: pathsByModule.get(m.code) ?? 0,
     };
   });
 }

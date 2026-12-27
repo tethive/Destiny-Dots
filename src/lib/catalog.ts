@@ -1342,3 +1342,13 @@ export function catalogStats() {
     certifications: new Set(published.flatMap((p) => p.dots.map((d) => d.certification).filter(Boolean))).size,
   };
 }
+
+/**
+ * How many dots the home-page preview shows — and all the home page fetches.
+ *
+ * It lives here, not in the preview component: that component is a client
+ * component, so a server page importing a value from it gets a client-reference
+ * proxy rather than the number, which Prisma then rejects at runtime. Both
+ * `tsc` and `next build` pass regardless, so this only shows up in the browser.
+ */
+export const PREVIEW_DOTS = 5;

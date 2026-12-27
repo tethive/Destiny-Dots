@@ -3,13 +3,13 @@
 import { useRef } from "react";
 import { motion, useReducedMotion, useScroll, useTransform } from "motion/react";
 import { DotMap } from "@/components/dot-map";
-import type { CareerPath } from "@/lib/catalog";
+import { PREVIEW_DOTS, type CareerPath } from "@/lib/catalog";
 
 /**
  * A product window that starts tilted back in 3D and settles flat as it
  * scrolls into view, revealing a live, interactive dot map.
  */
-export function ProductPreview({ path, domainName }: { path: CareerPath; domainName: string }) {
+export function ProductPreview({ path, totalDots, domainName }: { path: CareerPath; totalDots: number; domainName: string }) {
   const ref = useRef<HTMLDivElement>(null);
   const reduce = useReducedMotion();
   const { scrollYProgress } = useScroll({ target: ref, offset: ["start end", "start 25%"] });
@@ -47,10 +47,10 @@ export function ProductPreview({ path, domainName }: { path: CareerPath; domainN
               <p className="text-xl font-semibold tracking-tight">{path.title}</p>
             </div>
             <p className="text-sm text-muted-foreground">
-              {path.dots.length} dots · {path.duration}
+              {totalDots} dots · {path.duration}
             </p>
           </div>
-          <DotMap path={path} limit={5} />
+          <DotMap path={path} limit={PREVIEW_DOTS} />
         </div>
       </motion.div>
     </div>

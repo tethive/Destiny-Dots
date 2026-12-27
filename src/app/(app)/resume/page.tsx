@@ -4,20 +4,16 @@ import { ResumeBuilder } from "@/components/resume/resume-builder";
 import { normaliseResume } from "@/components/resume/types";
 import { db } from "@/lib/db";
 import { requireUser } from "@/lib/session";
-import { getCompletedDotIds, getMyPaths } from "@/server/learning";
+import { earnedCertifications } from "@/server/catalog";
 
 export const metadata: Metadata = { title: "Resume builder" };
 
 export default async function ResumePage() {
   const user = await requireUser("/resume");
-  const [resume, myPaths, completed] = await Promise.all([
+  const [resume, suggestedCerts] = await Promise.all([
     db.resume.findUnique({ where: { userId: user.id } }),
-    getMyPaths(user.id),
-    getCompletedDotIds(user.id),
+    earnedCertifications(user.id),
   ]);
-  const suggestedCerts = [
-    ...new Set(myPaths.flatMap((p) => p.path.dots.filter((d) => d.certification && completed.has(d.id)).map((d) => d.certification!))),
-  ];
 
   return (
     <div className="mx-auto max-w-7xl">

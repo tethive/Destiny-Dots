@@ -72,8 +72,8 @@ function PathGrid({ title, items }: { title: string; items: Awaited<ReturnType<t
                 </div>
               </div>
               <div className="mt-4 flex h-1.5 gap-0.5 overflow-hidden rounded-full" aria-hidden>
-                {p.path.dots.map((d, i) => (
-                  <span key={d.id} className={i < p.done ? "d-solid flex-1" : "flex-1 bg-muted"} />
+                {Array.from({ length: p.total }, (_, i) => (
+                  <span key={i} className={i < p.done ? "d-solid flex-1" : "flex-1 bg-muted"} />
                 ))}
               </div>
               <div className="mt-5 flex items-center justify-between gap-3">

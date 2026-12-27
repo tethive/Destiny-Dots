@@ -9,13 +9,13 @@ import { Reveal, SplitText, Stagger, StaggerItem } from "@/components/motion/rev
 import { PathCard } from "@/components/path-card";
 import { Button } from "@/components/ui/button";
 import { getDomain, pathHours, pathHref } from "@/lib/catalog";
-import { getPathBySlug, publicPathSummaries, toPublicPath } from "@/server/catalog";
+import { getPublicPath, publicPathSummaries } from "@/server/catalog";
 import { formatINR, savingPct } from "@/lib/pricing";
 import { displayPrices } from "@/server/payments";
 
 async function getPath(domain: string, slug: string) {
-  const row = await getPathBySlug(slug);
-  return row && row.isPublished && row.domainTag === domain ? toPublicPath(row) : null;
+  const row = await getPublicPath(slug);
+  return row && row.isPublished && row.domainTag === domain ? row : null;
 }
 
 export async function generateMetadata(props: PageProps<"/resources/[domain]/[path]">): Promise<Metadata> {
@@ -33,8 +33,7 @@ export default async function PathPage(props: PageProps<"/resources/[domain]/[pa
   const path = await getPath(params.domain, params.path);
   if (!path) notFound();
   const domain = getDomain(path.domainTag)!;
-  const row = await getPathBySlug(path.slug);
-  const prices = await displayPrices(row?.id);
+  const prices = await displayPrices(path.id);
 
   const href = pathHref(path);
   const enrolHref = `/signup?next=${encodeURIComponent(`/learn/${path.slug}`)}&intent=enrol`;

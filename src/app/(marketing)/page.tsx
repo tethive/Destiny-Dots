@@ -14,16 +14,16 @@ import { Counter } from "@/components/motion/counter";
 import { Marquee } from "@/components/motion/marquee";
 import { Reveal, Stagger, StaggerItem } from "@/components/motion/reveal";
 import { Button } from "@/components/ui/button";
-import { domains, getDomain, liveDomains } from "@/lib/catalog";
-import { getPathBySlug, publicDomainCounts, publicPathSummaries, publicStats, toPublicPath } from "@/server/catalog";
+import { domains, getDomain, liveDomains, PREVIEW_DOTS } from "@/lib/catalog";
+import { getPublicPathPreview, publicDomainCounts, publicPathSummaries, publicStats } from "@/server/catalog";
 import { displayPrices } from "@/server/payments";
 
 export default async function HomePage() {
   const [stats, domainCounts, paths, prices] = await Promise.all([publicStats(), publicDomainCounts(), publicPathSummaries(), displayPrices()]);
   // The preview renders a real dot map, so it needs one full path - not all of them.
   const previewSlug = paths.find((p) => p.slug === "data-analyst")?.slug ?? paths[0]?.slug;
-  const previewRow = previewSlug ? await getPathBySlug(previewSlug) : null;
-  const samplePath = previewRow ? toPublicPath(previewRow) : null;
+  // The preview shows five dots, so only five are fetched.
+  const samplePath = previewSlug ? await getPublicPathPreview(previewSlug, PREVIEW_DOTS) : null;
 
   return (
     <>
@@ -135,7 +135,13 @@ export default async function HomePage() {
             title="The whole roadmap, upfront"
             description="No mystery boxes. See every dot before you start — what's free, what's locked and how long each milestone takes. Try it: open a dot."
           />
-          {samplePath && <ProductPreview path={samplePath} domainName={getDomain(samplePath.domainTag)?.name ?? ""} />}
+          {samplePath && (
+            <ProductPreview
+              path={samplePath}
+              totalDots={samplePath.totalDots}
+              domainName={getDomain(samplePath.domainTag)?.name ?? ""}
+            />
+          )}
         </div>
       </section>
 

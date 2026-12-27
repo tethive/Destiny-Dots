@@ -12,7 +12,7 @@ import { db } from "@/lib/db";
 import { skillLevelLabels } from "@/lib/labels";
 import { requireUser } from "@/lib/session";
 import { canOpenDot, getAccess } from "@/server/access";
-import { getPathBySlug } from "@/server/catalog";
+import { getDotPage } from "@/server/catalog";
 import { getCompletedDotIds } from "@/server/learning";
 import { displayPrices } from "@/server/payments";
 
@@ -20,17 +20,18 @@ const icons: Record<ResourceType, LucideIcon> = { VIDEO: CirclePlay, DOC: FileTe
 
 export async function generateMetadata(props: PageProps<"/learn/[slug]/[order]">): Promise<Metadata> {
   const { slug, order } = await props.params;
-  const path = await getPathBySlug(slug);
-  const dot = path?.dots.find((d) => d.order === Number(order));
+  const page = await getDotPage(slug, Number(order));
+  const path = page?.path;
+  const dot = page?.dot;
   return { title: dot ? `${dot.title} · ${path!.title}` : "Dot" };
 }
 
 export default async function DotPage(props: PageProps<"/learn/[slug]/[order]">) {
   const { slug, order } = await props.params;
   const user = await requireUser(`/learn/${slug}/${order}`);
-  const path = await getPathBySlug(slug);
-  const dot = path?.dots.find((d) => d.order === Number(order));
-  if (!path || !dot || (!path.isPublished && user.role !== "admin")) notFound();
+  const page = await getDotPage(slug, Number(order));
+  if (!page || (!page.path.isPublished && user.role !== "admin")) notFound();
+  const { path, dot, prev, next } = page;
 
   const [access, completed, bookmarks, questions, lastAttempt, prices] = await Promise.all([
     getAccess(user.id),
@@ -47,8 +48,6 @@ export default async function DotPage(props: PageProps<"/learn/[slug]/[order]">)
   const premiumAccess = access.plan || access.paths.has(path.id) || access.dots.has(dot.id);
   const bookmarked = new Set(bookmarks.map((b) => b.resourceId));
   const isDone = completed.has(dot.id);
-  const prev = path.dots.find((d) => d.order === dot.order - 1);
-  const next = path.dots.find((d) => d.order === dot.order + 1);
   const unlockTarget = { pathId: path.id, pathTitle: path.title, dotId: dot.id, dotOrder: dot.order, dotTitle: dot.title };
 
   return (
@@ -65,7 +64,7 @@ export default async function DotPage(props: PageProps<"/learn/[slug]/[order]">)
         <div className="flex flex-wrap items-center gap-2">
           <DomainBadge tag={tag} label={domain.short} />
           <span className="font-mono text-xs text-muted-foreground">
-            DOT {String(dot.order).padStart(2, "0")} OF {path.dots.length}
+            DOT {String(dot.order).padStart(2, "0")} OF {path._count.dots}
           </span>
           {isDone && <span className="rounded-full bg-success/12 px-2 py-0.5 text-xs font-semibold text-success">Completed</span>}
         </div>

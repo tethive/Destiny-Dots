@@ -10,20 +10,20 @@ import { db } from "@/lib/db";
 import { formatINR } from "@/lib/pricing";
 import { requireUser } from "@/lib/session";
 import { canOpenDot, getAccess } from "@/server/access";
-import { getPathBySlug, levelName } from "@/server/catalog";
+import { getPathOverview, levelName } from "@/server/catalog";
 import { getCompletedDotIds } from "@/server/learning";
 import { displayPrices } from "@/server/payments";
 
 export async function generateMetadata(props: PageProps<"/learn/[slug]">): Promise<Metadata> {
   const { slug } = await props.params;
-  const path = await getPathBySlug(slug);
+  const path = await getPathOverview(slug);
   return { title: path?.title ?? "Path" };
 }
 
 export default async function LearnPathPage(props: PageProps<"/learn/[slug]">) {
   const { slug } = await props.params;
   const user = await requireUser(`/learn/${slug}`);
-  const path = await getPathBySlug(slug);
+  const path = await getPathOverview(slug);
   if (!path || (!path.isPublished && user.role !== "admin")) notFound();
 
   const [access, completed, enrollment, prices, certs, jobCount] = await Promise.all([
@@ -45,7 +45,7 @@ export default async function LearnPathPage(props: PageProps<"/learn/[slug]">) {
     hours: d.hours,
     isFree: d.isFree,
     certification: d.certification,
-    resourceCount: d.resources.length,
+    resourceCount: d._count.resources,
     questionCount: d._count.questions,
     canOpen: canOpenDot(access, d),
     completed: completed.has(d.id),
