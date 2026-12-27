@@ -158,3 +158,14 @@ recorded in `AI_COST_CONTROL.md` §7, and briefly:
 - Reports link no resources locally: the local database has no `Resource` rows
   at all, since all 748 live in Neon. Untested rather than broken.
 - Razorpay gating remains paused at the user's request.
+
+---
+
+## 7. Merged to main — 27 December 2026
+
+The copyright assignment from Sanjay was confirmed signed, which was the one
+blocker holding this off `main`. See `INTERVIEW_MODULE_IP_AUDIT.md` §1.
+
+Note that the commit message on 7506028 still reads "DO NOT MERGE TO MAIN until
+Sanjay has signed a copyright assignment". That was true when it was written and
+the history is left alone; this section is the record that the condition was met.

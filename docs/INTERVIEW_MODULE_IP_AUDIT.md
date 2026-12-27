@@ -7,7 +7,16 @@ No copied third-party content, no copyleft dependencies, no embedded secrets.
 
 ---
 
-## 1. Ownership of the code itself — ACTION REQUIRED (blocker)
+## 1. Ownership of the code itself — RESOLVED
+
+> **Cleared 27 December 2026.** The repository owner confirmed that Sanjay has
+> signed the copyright assignment, and the module was merged to `main` on that
+> basis. The requirement below is kept for the record; it is what the signed
+> document needs to cover. **Keep the signed copy somewhere durable** — the
+> assignment is the only thing standing between this code and a later dispute,
+> and an audit or an acquirer will ask to see it, not to be told about it.
+
+### What was required
 
 | Check | Finding |
 |---|---|
@@ -21,7 +30,7 @@ default**. An independent contractor or a collaborator is *not* covered by the
 employer-ownership exception — a verbal "you can use it" is a bare licence, revocable
 and unprovable.
 
-**Do before merging:** a one-page signed assignment from Sanjay transferring copyright in
+**What the assignment must cover:** transfer of copyright from Sanjay in
 the module to Destiny Dots (or its owning entity), covering source, schema, question
 banks and prompts, with a warranty that the work is original and not copied from an
 employer or another project. s.19 of the Act requires an assignment to be **in writing
@@ -190,7 +199,7 @@ Hono + Prisma 5 + PostgreSQL + GroqCloud. Ignore the README; trust the code.
 
 | # | Item | Status |
 |---|---|---|
-| 1 | Written IP assignment from Sanjay | **Blocker — get signed** |
+| 1 | Written IP assignment from Sanjay | **Signed — confirmed 27 Dec 2026** |
 | 2 | Rename LeetCode-associated problem titles | Recommended |
 | 3 | Never mirror roadmap.sh content (NC licence) | Note for content team |
 | 4 | Decide Judge0 hosting (RapidAPI / Piston / defer) | **Your decision** |
