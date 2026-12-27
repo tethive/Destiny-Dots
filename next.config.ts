@@ -28,6 +28,10 @@ const securityHeaders = [
 
 const nextConfig: NextConfig = {
   poweredByHeader: false,
+  // CV parsing loads pdf.js, which resolves its worker as a real file on disk
+  // at runtime. Bundling it breaks that lookup, so these stay external and are
+  // required from node_modules instead.
+  serverExternalPackages: ["pdf-parse", "pdfjs-dist", "mammoth"],
   // The invoice PDF embeds the logo from disk.
   outputFileTracingIncludes: { "/api/invoices/[number]/pdf": ["./public/brand/logo-badge.png"] },
   async headers() {

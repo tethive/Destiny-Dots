@@ -4,6 +4,9 @@ import { db } from "@/lib/db";
 import { env } from "@/lib/env";
 import { cleanupImports, importJobs, importUpdates } from "@/server/importers";
 import { checkLinks } from "@/server/link-check";
+import { pruneCache } from "@/server/prep/ai";
+import { expireStaleInterviews } from "@/server/prep/interviews";
+import { expireStaleAttempts } from "@/server/prep/tests";
 import { sendUsageAlertIfNeeded, trackUsage } from "@/server/usage";
 
 export const maxDuration = 300;
@@ -22,14 +25,19 @@ const tasks = {
   "import-jobs": async () => ({ reports: await importJobs() }),
   "import-updates": async () => ({ reports: await importUpdates() }),
   maintenance: async () => {
-    const [cleanup, links, abandoned, usage] = await Promise.all([
+    const [cleanup, links, abandoned, expiredTests, expiredInterviews, prunedAiCache, usage] = await Promise.all([
       cleanupImports(),
       checkLinks(undefined, 60),
       // Checkouts that were opened but never paid.
       db.order.updateMany({ where: { status: "PENDING", createdAt: { lt: new Date(Date.now() - 2 * 86_400_000) } }, data: { status: "FAILED" } }),
+      // Tests and interviews whose timer ran out while the tab was closed, so
+      // they show a real result instead of sitting open.
+      expireStaleAttempts(),
+      expireStaleInterviews(),
+      pruneCache(),
       sendUsageAlertIfNeeded(),
     ]);
-    return { cleanup, links, abandonedOrders: abandoned.count, usage };
+    return { cleanup, links, abandonedOrders: abandoned.count, expiredTests, expiredInterviews, prunedAiCache, usage };
   },
 } as const;
 

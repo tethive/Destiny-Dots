@@ -61,10 +61,14 @@ export async function deleteMyAccount(input: { confirm: string }): Promise<Accou
     return { ok: false, error: `You have ${formatINR(owed)} in seller earnings still to be paid. Contact us so we can pay you before deleting your account.` };
   }
 
-  const projects = await db.project.findMany({
-    where: { sellerId: user.id },
-    select: { id: true, _count: { select: { purchases: true } }, files: { select: { key: true } } },
-  });
+  const [projects, cvUploads] = await Promise.all([
+    db.project.findMany({
+      where: { sellerId: user.id },
+      select: { id: true, _count: { select: { purchases: true } }, files: { select: { key: true } } },
+    }),
+    // Interview prep stores the CV itself in object storage, not just its text.
+    db.resumeUpload.findMany({ where: { userId: user.id }, select: { fileKey: true } }),
+  ]);
   const unsold = projects.filter((p) => p._count.purchases === 0);
   const sold = projects.filter((p) => p._count.purchases > 0);
 
@@ -86,6 +90,17 @@ export async function deleteMyAccount(input: { confirm: string }): Promise<Accou
     db.entitlement.deleteMany({ where: { userId: user.id } }),
     db.contactMessage.deleteMany({ where: { userId: user.id } }),
     db.sellerProfile.deleteMany({ where: { userId: user.id } }),
+    // Interview prep. These all cascade from User, but this account is
+    // anonymised rather than deleted — the row stays so invoices and sold
+    // projects still resolve — so nothing cascades and they must go by hand.
+    // Their children (TestAnswer, InterviewMessage, InterviewReport,
+    // ResumeParsed, RagChunk) cascade from the rows below.
+    db.testAttempt.deleteMany({ where: { userId: user.id } }),
+    db.interviewSession.deleteMany({ where: { userId: user.id } }),
+    db.resumeUpload.deleteMany({ where: { userId: user.id } }),
+    db.ragDocument.deleteMany({ where: { userId: user.id } }),
+    db.testQuestionBookmark.deleteMany({ where: { userId: user.id } }),
+    db.testQuestionReport.deleteMany({ where: { userId: user.id } }),
     // Buyers keep access to projects they paid for; everything else goes.
     db.project.updateMany({ where: { id: { in: sold.map((p) => p.id) } }, data: { status: "ARCHIVED" } }),
     db.project.deleteMany({ where: { id: { in: unsold.map((p) => p.id) } } }),
@@ -115,7 +130,10 @@ export async function deleteMyAccount(input: { confirm: string }): Promise<Accou
   ]);
 
   // Best effort: the rows are gone either way.
-  await Promise.allSettled(unsold.flatMap((p) => p.files.map((f) => deleteObject(f.key))));
+  await Promise.allSettled([
+    ...unsold.flatMap((p) => p.files.map((f) => deleteObject(f.key))),
+    ...cvUploads.map((c) => deleteObject(c.fileKey)),
+  ]);
   await sendEmail(user.email, accountDeletedTemplate(user.name));
   await setFlash("account-deleted");
   redirect("/account-closed");

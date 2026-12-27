@@ -12,16 +12,17 @@ const extensionMime: Record<string, string> = {
   webp: "image/webp",
   mp4: "video/mp4",
   zip: "application/zip",
+  docx: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
 };
 
-/** Browsers report ZIPs inconsistently ("application/x-zip-compressed" on Windows), so trust the extension map. */
+/** Browsers report ZIPs and .docx inconsistently (Windows sends "application/x-zip-compressed"), so trust the extension map. */
 export const mimeFor = (file: File) => extensionMime[file.name.split(".").pop()?.toLowerCase() ?? ""] ?? file.type;
 
 /** Requests an upload URL, then PUTs the file with progress. */
 export function useUpload() {
   const [progress, setProgress] = useState<number | null>(null);
 
-  async function upload(file: File, purpose: "resource" | "project-source" | "project-image", projectId?: string): Promise<UploadedFile> {
+  async function upload(file: File, purpose: "resource" | "project-source" | "project-image" | "resume", projectId?: string): Promise<UploadedFile> {
     const mime = mimeFor(file);
     const res = await fetch("/api/uploads", {
       method: "POST",

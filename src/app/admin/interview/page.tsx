@@ -1,225 +1,309 @@
 import type { Metadata } from "next";
-import { notFound } from "next/navigation";
-import { MessageSquareText, Search, Sparkles } from "lucide-react";
-import { InterviewQuestionEditor, QuestionRowActions, type QuestionValues } from "@/components/admin/interview-editor";
-import { DeleteMaterialButton, InterviewMaterialEditor, type MaterialValues } from "@/components/admin/interview-material-editor";
-import { FilterSelect } from "@/components/app/filter-select";
-import { EmptyState, PageHeader, StatCard } from "@/components/app/page-header";
+import Link from "next/link";
+import { ArrowRight, Database, FileQuestion, MessagesSquare } from "lucide-react";
+import {
+  AiConfigForm,
+  CompanyEditor,
+  DeletePrepRow,
+  InterviewQuestionEditor,
+  KnowledgeEditor,
+  RoleEditor,
+} from "@/components/admin/prep-editors";
+import { PageHeader, StatCard } from "@/components/app/page-header";
 import { Badge } from "@/components/ui/badge";
-import { Input } from "@/components/ui/input";
+import { Button } from "@/components/ui/button";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import type { Prisma } from "@/generated/prisma/client";
-import { domains, getDomain } from "@/lib/catalog";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { aiEnabled } from "@/lib/ai";
 import { db } from "@/lib/db";
-import { features } from "@/lib/env";
-import { skillLevelLabels } from "@/lib/labels";
 import { requireAdmin } from "@/lib/session";
-import { roundConfig, type RoundKey } from "@/server/interviews";
-import { cn } from "@/lib/utils";
-import { interviewPrepEnabled } from "@/lib/flags";
+import { getAiConfig } from "@/server/prep/ai";
+import { countOpenReports } from "@/server/prep/practice";
 
 export const metadata: Metadata = { title: "Interview bank" };
 
-const rounds = { APTITUDE: "Aptitude", TECHNICAL: "Technical", CODING: "Coding" };
-const when = (d: Date) => d.toLocaleDateString("en-IN", { day: "numeric", month: "short", timeZone: "Asia/Kolkata" });
-
-export default async function AdminInterviewPage(props: PageProps<"/admin/interview">) {
-  // Built, not launched yet — see lib/flags.
-  if (!interviewPrepEnabled) notFound();
+export default async function AdminInterviewPage() {
   await requireAdmin();
-  const sp = await props.searchParams;
-  const q = typeof sp.q === "string" ? sp.q : "";
-  const round = typeof sp.round === "string" ? sp.round : undefined;
-  const domain = typeof sp.domain === "string" ? sp.domain : undefined;
 
-  const where: Prisma.InterviewQuestionWhereInput = {
-    ...(q ? { OR: [{ prompt: { contains: q, mode: "insensitive" } }, { topic: { contains: q, mode: "insensitive" } }] } : {}),
-    ...(round ? { round: round as RoundKey } : {}),
-    ...(domain ? { domainTags: { has: domain } } : {}),
-  };
-
-  const [questions, counts, sessions, sessionCount, materials] = await Promise.all([
-    db.interviewQuestion.findMany({ where, orderBy: [{ round: "asc" }, { topic: "asc" }], take: 200 }),
-    db.interviewQuestion.groupBy({ by: ["round"], where: { isActive: true }, _count: true }),
-    db.interviewSession.findMany({
-      where: { status: "COMPLETED" },
-      orderBy: { completedAt: "desc" },
-      take: 8,
-      include: { user: { select: { name: true } } },
-    }),
-    db.interviewSession.count({ where: { status: "COMPLETED" } }),
-    db.interviewMaterial.findMany({ orderBy: [{ round: "asc" }, { order: "asc" }] }),
+  const [config, companies, roles, knowledge, interviewQuestions, counts, index, openReports] = await Promise.all([
+    getAiConfig(),
+    db.interviewCompany.findMany({ orderBy: { name: "asc" } }),
+    db.interviewRole.findMany({ orderBy: { title: "asc" } }),
+    db.interviewKnowledge.findMany({ orderBy: { updatedAt: "desc" } }),
+    db.interviewQuestion.findMany({ orderBy: [{ type: "asc" }, { createdAt: "asc" }] }),
+    Promise.all([
+      db.testQuestion.count({ where: { isActive: true } }),
+      db.testAttempt.count({ where: { status: "SUBMITTED" } }),
+      db.interviewSession.count({ where: { status: "COMPLETED" } }),
+      db.resumeUpload.count(),
+    ]),
+    db.ragDocument.groupBy({ by: ["status"], _count: { _all: true }, _sum: { chunkCount: true } }),
+    countOpenReports(),
   ]);
 
+  const [bankSize, papersSat, roundsDone, cvsUploaded] = counts;
+  const chunks = index.reduce((n, row) => n + (row._sum.chunkCount ?? 0), 0);
+  const failed = index.find((row) => row.status === "FAILED")?._count._all ?? 0;
+
   return (
-    <div className="mx-auto max-w-7xl space-y-6">
+    <div className="mx-auto max-w-7xl">
       <PageHeader
         title="Interview bank"
-        description="Questions for the practice bank and the AI mock interviews. Retire a question to keep it out of new interviews without deleting it."
+        description="The question banks, company profiles and reference material behind interview prep."
         actions={
-          <>
-            <InterviewMaterialEditor />
-            <InterviewQuestionEditor />
-          </>
+          <div className="flex flex-wrap gap-2">
+            <Button asChild variant="outline" className="rounded-full">
+              <Link href="/admin/interview/questions">Written-test bank <ArrowRight data-icon="inline-end" /></Link>
+            </Button>
+            <Button asChild variant="outline" className="rounded-full">
+              <Link href="/admin/interview/quality">
+                Question quality
+                {openReports > 0 ? <Badge variant="destructive" className="ml-2">{openReports}</Badge> : null}
+              </Link>
+            </Button>
+            <Button asChild variant="outline" className="rounded-full">
+              <Link href="/admin/interview/packs">Prep packs <ArrowRight data-icon="inline-end" /></Link>
+            </Button>
+          </div>
         }
       />
 
-      <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
-        {(Object.keys(roundConfig) as RoundKey[]).map((r) => (
-          <StatCard key={r} label={`${roundConfig[r].label} questions`} value={counts.find((c) => c.round === r)?._count ?? 0} icon={MessageSquareText} />
-        ))}
+      {!aiEnabled && (
+        <p className="mb-6 rounded-xl border border-amber-500/30 bg-amber-500/8 p-3 text-sm text-amber-800 dark:text-amber-300">
+          No Gemini API key is configured, so mock interviews fall back to the curated bank below and rounds are not marked.
+          Written tests and ATS scoring are unaffected — both run without AI.
+        </p>
+      )}
+
+      <div className="mb-8 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+        <StatCard label="Test questions" value={bankSize} hint="Live in the bank" icon={FileQuestion} />
+        <StatCard label="Papers sat" value={papersSat} hint="Submitted by students" />
+        <StatCard label="Rounds marked" value={roundsDone} hint="Completed mock interviews" icon={MessagesSquare} />
         <StatCard
-          label="Interviews taken"
-          value={sessionCount}
-          hint={features.ai ? "AI grading is on" : "Add GEMINI_API_KEY for AI grading"}
-          icon={Sparkles}
+          label="Searchable chunks"
+          value={chunks}
+          hint={failed > 0 ? `${failed} document${failed === 1 ? "" : "s"} failed to index` : "All documents indexed"}
+          icon={Database}
         />
       </div>
 
-      <div className="flex flex-wrap items-center gap-2">
-        <form className="relative" action="/admin/interview">
-          <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" />
-          <Input name="q" defaultValue={q} placeholder="Search questions" className="h-9 w-56 rounded-full pl-9" />
-        </form>
-        <FilterSelect param="round" placeholder="All rounds" value={round} options={Object.entries(rounds).map(([value, label]) => ({ value, label }))} />
-        <FilterSelect param="domain" placeholder="All roles" value={domain} options={domains.map((d) => ({ value: d.tag, label: d.name }))} />
-        <span className="ml-auto text-sm text-muted-foreground">{questions.length} shown</span>
-      </div>
+      <Tabs defaultValue="knowledge">
+        <TabsList className="mb-6">
+          <TabsTrigger value="knowledge">Knowledge base</TabsTrigger>
+          <TabsTrigger value="questions">Interview questions</TabsTrigger>
+          <TabsTrigger value="companies">Companies</TabsTrigger>
+          <TabsTrigger value="roles">Roles</TabsTrigger>
+          <TabsTrigger value="ai">AI settings</TabsTrigger>
+        </TabsList>
 
-      {questions.length === 0 ? (
-        <EmptyState icon={MessageSquareText} title="No questions yet" description="Add the first question, or adjust the filters." />
-      ) : (
-        <div className="overflow-x-auto rounded-2xl border bg-card shadow-xs">
-          <Table className="table-fixed">
-            <TableHeader>
-              <TableRow>
-                <TableHead className="w-[42%]">Question</TableHead>
-                <TableHead className="w-[14%]">Round</TableHead>
-                <TableHead className="w-[16%]">Roles</TableHead>
-                <TableHead className="w-[12%]">Level</TableHead>
-                <TableHead className="w-[16%] text-right">Actions</TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {questions.map((question) => {
-                const values: QuestionValues = {
-                  id: question.id,
-                  round: question.round,
-                  kind: question.kind,
-                  level: question.level,
-                  topic: question.topic,
-                  prompt: question.prompt,
-                  domainTags: question.domainTags,
-                  options: question.options.length ? question.options : ["", "", "", ""],
-                  answerIndex: question.answerIndex,
-                  modelAnswer: question.modelAnswer ?? "",
-                  explanation: question.explanation ?? "",
-                  starterCode: question.starterCode ?? "",
-                  language: question.language ?? "",
-                  hints: question.hints,
-                  minutes: question.minutes,
-                  isActive: question.isActive,
-                };
-                return (
-                  <TableRow key={question.id} className={question.isActive ? undefined : "opacity-60"}>
-                    <TableCell>
-                      <p className="truncate font-medium">{question.prompt}</p>
-                      <p className="truncate text-xs text-muted-foreground">
-                        {question.topic}
-                        {question.isActive ? "" : " · retired"}
-                      </p>
-                    </TableCell>
-                    <TableCell>
-                      <Badge variant="secondary">{rounds[question.round]}</Badge>
-                    </TableCell>
-                    <TableCell className="truncate text-sm text-muted-foreground">
-                      {question.domainTags.length ? question.domainTags.map((t) => getDomain(t)?.short ?? t).join(", ") : "All"}
-                    </TableCell>
-                    <TableCell className="text-sm text-muted-foreground">{skillLevelLabels[question.level]}</TableCell>
-                    <TableCell>
-                      <span className="flex items-center justify-end">
-                        <InterviewQuestionEditor value={values} />
-                        <QuestionRowActions id={question.id} isActive={question.isActive} topic={question.topic} />
-                      </span>
-                    </TableCell>
+        <TabsContent value="knowledge">
+          <div className="mb-4 flex flex-wrap items-end justify-between gap-3">
+            <p className="max-w-2xl text-sm text-muted-foreground">
+              Material the AI interviewer may draw on when writing a question. Keep it original or licensed — store a link to
+              someone else&apos;s page, never a copy of it.
+            </p>
+            <KnowledgeEditor />
+          </div>
+          <div className="overflow-hidden rounded-2xl border bg-card shadow-xs">
+            <div className="overflow-x-auto">
+              <Table>
+                <TableHeader>
+                  <TableRow>
+                    <TableHead className="pl-5">Title</TableHead>
+                    <TableHead>Topic</TableHead>
+                    <TableHead>Applies to</TableHead>
+                    <TableHead className="text-right">Words</TableHead>
+                    <TableHead>Status</TableHead>
+                    <TableHead className="pr-5" />
                   </TableRow>
-                );
-              })}
-            </TableBody>
-          </Table>
-        </div>
-      )}
+                </TableHeader>
+                <TableBody>
+                  {knowledge.length === 0 && (
+                    <TableRow><TableCell colSpan={6} className="py-10 text-center text-muted-foreground">No documents yet.</TableCell></TableRow>
+                  )}
+                  {knowledge.map((d) => (
+                    <TableRow key={d.id}>
+                      <TableCell className="pl-5 font-medium">
+                        {d.sourceUrl ? (
+                          <a href={d.sourceUrl} target="_blank" rel="noreferrer" className="hover:underline">{d.title}</a>
+                        ) : (
+                          d.title
+                        )}
+                        {d.isSample && <Badge variant="outline" className="ml-2">Sample</Badge>}
+                      </TableCell>
+                      <TableCell className="text-muted-foreground">{d.topic ?? "—"}</TableCell>
+                      <TableCell className="text-muted-foreground">
+                        {[d.type?.toLowerCase(), d.company, d.role].filter(Boolean).join(" · ") || "Any round"}
+                      </TableCell>
+                      <TableCell className="text-right tabular-nums text-muted-foreground">
+                        {d.content.trim().split(/\s+/).length}
+                      </TableCell>
+                      <TableCell>
+                        <Badge variant={d.isActive ? "secondary" : "outline"}>{d.isActive ? "Searchable" : "Hidden"}</Badge>
+                      </TableCell>
+                      <TableCell className="pr-5">
+                        <div className="flex justify-end">
+                          <KnowledgeEditor document={{ ...d, type: d.type ?? null }} />
+                          <DeletePrepRow id={d.id} kind="knowledge" name={d.title} />
+                        </div>
+                      </TableCell>
+                    </TableRow>
+                  ))}
+                </TableBody>
+              </Table>
+            </div>
+          </div>
+        </TabsContent>
 
-      <section className="rounded-2xl border bg-card p-5 shadow-xs">
-        <h2 className="font-semibold">Study material</h2>
-        <p className="mt-1 text-sm text-muted-foreground">
-          Shown above the practice questions. Link to the source — re-hosting someone else&apos;s PDF without permission is copyright infringement, and
-          charging for access makes it worse.
-        </p>
-        {materials.length === 0 ? (
-          <p className="mt-3 text-sm text-muted-foreground">Nothing added yet.</p>
-        ) : (
-          <ul className="mt-3 divide-y text-sm">
-            {materials.map((m) => {
-              const values: MaterialValues = {
-                id: m.id,
-                round: m.round,
-                kind: m.kind,
-                title: m.title,
-                description: m.description ?? "",
-                source: m.source ?? "",
-                url: m.url,
-                domainTags: m.domainTags,
-                order: m.order,
-                isActive: m.isActive,
-              };
-              return (
-                <li key={m.id} className={cn("flex flex-wrap items-center justify-between gap-2 py-2.5", !m.isActive && "opacity-60")}>
-                  <span className="min-w-0">
-                    <span className="flex flex-wrap items-center gap-2">
-                      <Badge variant="secondary">{rounds[m.round]}</Badge>
-                      <span className="truncate font-medium">{m.title}</span>
-                      {!m.isActive && <span className="text-xs text-muted-foreground">hidden</span>}
-                    </span>
-                    <span className="block truncate text-xs text-muted-foreground">
-                      {m.source ? `${m.source} · ` : ""}
-                      {m.url}
-                    </span>
-                  </span>
-                  <span className="flex shrink-0 items-center">
-                    <InterviewMaterialEditor value={values} />
-                    <DeleteMaterialButton id={m.id} title={m.title} />
-                  </span>
-                </li>
-              );
-            })}
-          </ul>
-        )}
-      </section>
+        <TabsContent value="questions">
+          <div className="mb-4 flex flex-wrap items-end justify-between gap-3">
+            <p className="max-w-2xl text-sm text-muted-foreground">
+              The fallback bank for mock interviews. When the AI is unavailable, or when it returns nothing usable, questions come
+              from here in order — so put your strongest openers first.
+            </p>
+            <InterviewQuestionEditor />
+          </div>
+          <div className="overflow-hidden rounded-2xl border bg-card shadow-xs">
+            <div className="overflow-x-auto">
+              <Table>
+                <TableHeader>
+                  <TableRow>
+                    <TableHead className="pl-5">Question</TableHead>
+                    <TableHead>Type</TableHead>
+                    <TableHead>Topic</TableHead>
+                    <TableHead>Level</TableHead>
+                    <TableHead>Status</TableHead>
+                    <TableHead className="pr-5" />
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {interviewQuestions.length === 0 && (
+                    <TableRow><TableCell colSpan={6} className="py-10 text-center text-muted-foreground">No questions yet.</TableCell></TableRow>
+                  )}
+                  {interviewQuestions.map((q) => (
+                    <TableRow key={q.id}>
+                      <TableCell className="max-w-md pl-5"><p className="truncate font-medium">{q.text}</p></TableCell>
+                      <TableCell><Badge variant="outline">{q.type.toLowerCase()}</Badge></TableCell>
+                      <TableCell className="text-muted-foreground">{q.topic ?? "—"}</TableCell>
+                      <TableCell className="text-muted-foreground">{q.difficulty.toLowerCase()}</TableCell>
+                      <TableCell><Badge variant={q.isActive ? "secondary" : "outline"}>{q.isActive ? "Live" : "Hidden"}</Badge></TableCell>
+                      <TableCell className="pr-5">
+                        <div className="flex justify-end">
+                          <InterviewQuestionEditor question={q} />
+                          <DeletePrepRow id={q.id} kind="interview-question" name={q.text.slice(0, 40)} />
+                        </div>
+                      </TableCell>
+                    </TableRow>
+                  ))}
+                </TableBody>
+              </Table>
+            </div>
+          </div>
+        </TabsContent>
 
-      <section className="rounded-2xl border bg-card p-5 shadow-xs">
-        <h2 className="font-semibold">Recent interviews</h2>
-        {sessions.length === 0 ? (
-          <p className="mt-2 text-sm text-muted-foreground">No completed interviews yet.</p>
-        ) : (
-          <ul className="mt-3 divide-y text-sm">
-            {sessions.map((s) => (
-              <li key={s.id} className="flex flex-wrap items-center justify-between gap-2 py-2.5">
-                <span className="truncate">
-                  {s.user.name} · {rounds[s.round]}
-                  {s.domainTag ? ` · ${getDomain(s.domainTag)?.short ?? s.domainTag}` : ""}
-                </span>
-                <span className="flex items-center gap-3 text-muted-foreground">
-                  <span className="tabular-nums">
-                    {s.score}/{s.maxScore}
-                  </span>
-                  {s.completedAt && <span className="text-xs">{when(s.completedAt)}</span>}
-                </span>
-              </li>
-            ))}
-          </ul>
-        )}
-      </section>
+        <TabsContent value="companies">
+          <div className="mb-4 flex flex-wrap items-end justify-between gap-3">
+            <p className="max-w-2xl text-sm text-muted-foreground">
+              Companies students can target. The interview style you write here is handed to the AI interviewer, so it is the main
+              lever on how a round feels.
+            </p>
+            <CompanyEditor />
+          </div>
+          <div className="overflow-hidden rounded-2xl border bg-card shadow-xs">
+            <div className="overflow-x-auto">
+              <Table>
+                <TableHeader>
+                  <TableRow>
+                    <TableHead className="pl-5">Company</TableHead>
+                    <TableHead>Industry</TableHead>
+                    <TableHead>Style noted</TableHead>
+                    <TableHead>Status</TableHead>
+                    <TableHead className="pr-5" />
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {companies.map((c) => (
+                    <TableRow key={c.id}>
+                      <TableCell className="pl-5 font-medium">
+                        {c.name}
+                        {c.isCustom && <Badge variant="outline" className="ml-2">Student added</Badge>}
+                      </TableCell>
+                      <TableCell className="text-muted-foreground">{c.industry ?? "—"}</TableCell>
+                      <TableCell className="text-muted-foreground">{c.interviewStyle ? "Yes" : "Not yet"}</TableCell>
+                      <TableCell><Badge variant={c.isActive ? "secondary" : "outline"}>{c.isActive ? "Offered" : "Hidden"}</Badge></TableCell>
+                      <TableCell className="pr-5">
+                        <div className="flex justify-end">
+                          <CompanyEditor company={c} />
+                          <DeletePrepRow id={c.id} kind="company" name={c.name} />
+                        </div>
+                      </TableCell>
+                    </TableRow>
+                  ))}
+                </TableBody>
+              </Table>
+            </div>
+          </div>
+        </TabsContent>
+
+        <TabsContent value="roles">
+          <div className="mb-4 flex flex-wrap items-end justify-between gap-3">
+            <p className="max-w-2xl text-sm text-muted-foreground">Roles students can interview for, and the skills each one implies.</p>
+            <RoleEditor />
+          </div>
+          <div className="overflow-hidden rounded-2xl border bg-card shadow-xs">
+            <div className="overflow-x-auto">
+              <Table>
+                <TableHeader>
+                  <TableRow>
+                    <TableHead className="pl-5">Role</TableHead>
+                    <TableHead>Key skills</TableHead>
+                    <TableHead>Levels</TableHead>
+                    <TableHead>Status</TableHead>
+                    <TableHead className="pr-5" />
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {roles.map((r) => (
+                    <TableRow key={r.id}>
+                      <TableCell className="pl-5 font-medium">{r.title}</TableCell>
+                      <TableCell className="max-w-xs text-muted-foreground"><p className="truncate">{r.keySkills.join(", ") || "—"}</p></TableCell>
+                      <TableCell className="text-muted-foreground">{r.levels.map((l) => l.toLowerCase()).join(", ") || "any"}</TableCell>
+                      <TableCell><Badge variant={r.isActive ? "secondary" : "outline"}>{r.isActive ? "Offered" : "Hidden"}</Badge></TableCell>
+                      <TableCell className="pr-5">
+                        <div className="flex justify-end">
+                          <RoleEditor role={r} />
+                          <DeletePrepRow id={r.id} kind="role" name={r.title} />
+                        </div>
+                      </TableCell>
+                    </TableRow>
+                  ))}
+                </TableBody>
+              </Table>
+            </div>
+          </div>
+        </TabsContent>
+
+        <TabsContent value="ai">
+          <div className="max-w-3xl rounded-2xl border bg-card p-5 shadow-xs sm:p-6">
+            <p className="mb-1 font-semibold">AI interviewer</p>
+            <p className="mb-5 text-sm text-muted-foreground">
+              Defaults for new rounds and the rubric reports are scored against. {cvsUploaded} CV{cvsUploaded === 1 ? " has" : "s have"} been
+              uploaded so far; only those whose owner consented are ever sent to Gemini.
+            </p>
+            <AiConfigForm
+              config={{
+                maxQuestions: config.maxQuestions,
+                sessionDurationMinutes: config.sessionDurationMinutes,
+                maxTokensPerCall: config.maxTokensPerCall,
+                sessionRecoveryHours: config.sessionRecoveryHours,
+                rubricVersion: config.rubricVersion,
+                technicalRubricWeights: (config.technicalRubricWeights ?? {}) as Record<string, number>,
+                hrRubricWeights: (config.hrRubricWeights ?? {}) as Record<string, number>,
+              }}
+            />
+          </div>
+        </TabsContent>
+      </Tabs>
     </div>
   );
 }

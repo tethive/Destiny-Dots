@@ -264,3 +264,48 @@ export const disputeResolvedTemplate = (p: { name: string; title: string; refund
   paragraphs: [`Hi ${first(p.name)}, the dispute on "${p.title}" was reviewed. ${p.refunded ? "The buyer was refunded." : "No refund was issued."}`],
   quote: p.resolution,
 });
+
+/* -------------------------------------------------------------------------- */
+/* Interview prep                                                              */
+/* -------------------------------------------------------------------------- */
+
+/**
+ * The interview report, sent to the student who sat the round.
+ *
+ * Deliberately no scores in the subject or preheader: these land in an inbox
+ * the student does not always control, and a bad practice score is not
+ * something to put on a lock screen.
+ */
+export const interviewReportTemplate = (p: {
+  name: string;
+  interviewType: string;
+  company: string | null;
+  role: string | null;
+  sessionId: string;
+  marked: boolean;
+  overallScore: number;
+  ratingBand: string;
+  summary: string;
+  nextSteps: string[];
+}): EmailContent => ({
+  subject: `Your ${p.interviewType.toLowerCase()} practice report`,
+  preheader: "Your round is written up and ready to read.",
+  heading: `${first(p.name)}, here is your practice report`,
+  paragraphs: p.marked
+    ? [
+        `You scored ${Math.round(p.overallScore)} out of 100 — ${p.ratingBand.toLowerCase()}.`,
+        p.summary,
+        ...(p.nextSteps.length ? ["What to work on next:\n" + p.nextSteps.map((s) => `• ${s}`).join("\n")] : []),
+      ]
+    : [
+        "This round could not be marked — our AI reviewer was unavailable when you finished, and we would rather show you nothing than a score we cannot stand behind.",
+        "Your answers are all saved. Open the round and ask for the report again, and we will mark it properly.",
+      ],
+  details: [
+    ["Round", p.interviewType],
+    ...(p.company ? ([["Company", p.company]] as [string, string][]) : []),
+    ...(p.role ? ([["Role", p.role]] as [string, string][]) : []),
+  ],
+  action: { label: p.marked ? "Read the full report" : "Try marking it again", url: url(`/interview/mock/${p.sessionId}/report`) },
+  footerNote: "This is practice feedback from Destiny Dots, not an assessment by any employer named above.",
+});

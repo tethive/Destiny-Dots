@@ -15,7 +15,7 @@ import { trackUsage } from "@/server/usage";
  * access check, or hands out short-lived signed URLs.
  */
 
-export type UploadPurpose = "resource" | "project-source" | "project-image";
+export type UploadPurpose = "resource" | "project-source" | "project-image" | "resume";
 
 type Rule = { maxBytes: number; mimes: Record<string, string[]> };
 
@@ -34,6 +34,15 @@ export const uploadRules: Record<UploadPurpose, Rule> = {
   "project-image": {
     maxBytes: 5 * 1024 * 1024,
     mimes: { "image/png": ["png"], "image/jpeg": ["jpg", "jpeg"], "image/webp": ["webp"] },
+  },
+  // A CV the student uploads for ATS review. Small on purpose: anything bigger
+  // than this is a scan or a portfolio, neither of which an ATS can read.
+  resume: {
+    maxBytes: 5 * 1024 * 1024,
+    mimes: {
+      "application/pdf": ["pdf"],
+      "application/vnd.openxmlformats-officedocument.wordprocessingml.document": ["docx"],
+    },
   },
 };
 
@@ -82,6 +91,8 @@ export function sniffMatches(mime: string, head: Uint8Array) {
     case "application/pdf":
       return starts(0x25, 0x50, 0x44, 0x46);
     case "application/zip":
+    // .docx is a zip archive, so it has the same magic bytes.
+    case "application/vnd.openxmlformats-officedocument.wordprocessingml.document":
       return starts(0x50, 0x4b, 0x03, 0x04) || starts(0x50, 0x4b, 0x05, 0x06);
     case "image/png":
       return starts(0x89, 0x50, 0x4e, 0x47);

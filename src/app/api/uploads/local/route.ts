@@ -15,8 +15,12 @@ export async function PUT(request: NextRequest) {
   const rule = uploadRules[purpose];
   if (!rule) return NextResponse.json({ error: "Invalid key" }, { status: 400 });
 
-  if (purpose === "resource" && !isAdmin(session.user)) return NextResponse.json({ error: "Forbidden" }, { status: 403 });
-  if (purpose !== "resource") {
+  if (purpose === "resource") {
+    if (!isAdmin(session.user)) return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+  } else if (purpose === "resume") {
+    // A CV key is namespaced by the uploader, so the owner segment must be them.
+    if (owner !== session.user.id) return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+  } else {
     const project = await db.project.findUnique({ where: { id: owner }, select: { sellerId: true } });
     if (!project || (project.sellerId !== session.user.id && !isAdmin(session.user))) return NextResponse.json({ error: "Forbidden" }, { status: 403 });
   }

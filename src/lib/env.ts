@@ -60,6 +60,11 @@ const schema = z.object({
   GEMINI_API_KEY: optional,
   /** Overrides the default Gemini model, e.g. when a newer flash model appears. */
   GEMINI_MODEL: optional,
+  /**
+   * Embedding model for interview-prep retrieval. Must return 768 dimensions —
+   * that is the width of RagChunk.embedding, and changing it needs a migration.
+   */
+  GEMINI_EMBEDDING_MODEL: optional,
 
   ADZUNA_APP_ID: optional,
   ADZUNA_APP_KEY: optional,

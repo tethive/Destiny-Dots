@@ -1,133 +1,270 @@
 import type { Metadata } from "next";
-import { notFound } from "next/navigation";
 import Link from "next/link";
-import { ArrowRight, BookOpenCheck, MessageSquareText, Sparkles, Target, Trophy } from "lucide-react";
-import { PageHeader, StatCard } from "@/components/app/page-header";
-import { ResumeReviewCard } from "@/components/interview/resume-review";
-import { StartInterviewForm, type RoundOption } from "@/components/interview/start-form";
+import { notFound } from "next/navigation";
+import { ArrowRight, Bookmark, BrainCircuit, FileUser, ListChecks, MessagesSquare, Package, Timer, TrendingUp } from "lucide-react";
+import { EmptyState, PageHeader, StatCard } from "@/components/app/page-header";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { getDomain } from "@/lib/catalog";
-import { db } from "@/lib/db";
-import { skillLevelLabels } from "@/lib/labels";
-import { isAdmin, requireUser } from "@/lib/session";
-import { getAccess } from "@/server/access";
-import { interviewStats, roundConfig, type RoundKey } from "@/server/interviews";
 import { interviewPrepEnabled } from "@/lib/flags";
+import { requireUser } from "@/lib/session";
+import { INTERVIEW_TYPE_LABELS, listInterviews } from "@/server/prep/interviews";
+import { listAttempts } from "@/server/prep/tests";
+import { latestResume } from "@/server/prep/resume";
+import { db } from "@/lib/db";
+import { countBookmarks } from "@/server/prep/practice";
+import { streak } from "@/server/prep/insights";
 
 export const metadata: Metadata = { title: "Interview prep" };
 
-const day = (d: Date) => d.toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric", timeZone: "Asia/Kolkata" });
+/** What to say on the progress tile before a streak exists. */
+function submittedHint(activity: number) {
+  return activity > 0 ? "Charts and weak topics" : "Practise to start a streak";
+}
 
-export default async function InterviewHomePage() {
-  // Built, not launched yet — see lib/flags.
+/** A quieter card than ModuleCard, for screens that support the main three. */
+function SubLink({
+  href,
+  icon: Icon,
+  title,
+  hint,
+}: {
+  href: string;
+  icon: typeof Timer;
+  title: string;
+  hint: string;
+}) {
+  return (
+    <Link
+      href={href}
+      className="flex items-center gap-3 rounded-2xl border bg-card px-4 py-3 shadow-xs transition-colors hover:border-primary/40 hover:bg-accent/40"
+    >
+      <Icon className="size-5 shrink-0 text-muted-foreground" />
+      <span className="min-w-0 flex-1">
+        <span className="block text-sm font-medium">{title}</span>
+        <span className="block truncate text-xs text-muted-foreground">{hint}</span>
+      </span>
+      <ArrowRight className="size-4 shrink-0 text-muted-foreground" />
+    </Link>
+  );
+}
+
+function minutes(seconds: number) {
+  if (seconds < 60) return `${seconds}s`;
+  const m = Math.round(seconds / 60);
+  return `${m} min`;
+}
+
+export default async function InterviewPage() {
   if (!interviewPrepEnabled) notFound();
   const user = await requireUser("/interview");
-  const [access, counts, stats, live, resume] = await Promise.all([
-    getAccess(user.id),
-    db.interviewQuestion.groupBy({ by: ["round"], where: { isActive: true }, _count: true }),
-    interviewStats(user.id),
-    db.interviewSession.findFirst({ where: { userId: user.id, status: "IN_PROGRESS" }, select: { id: true, round: true, startedAt: true } }),
-    db.resume.findUnique({ where: { userId: user.id }, select: { userId: true } }),
-  ]);
-  const pro = access.plan || isAdmin(user);
 
-  const rounds: RoundOption[] = (Object.keys(roundConfig) as RoundKey[]).map((key) => ({
-    key,
-    ...roundConfig[key],
-    available: counts.find((c) => c.round === key)?._count ?? 0,
-  }));
+  const [attempts, interviews, resume, openTest, openInterview] = await Promise.all([
+    listAttempts(user.id, 5),
+    listInterviews(user.id, 5),
+    latestResume(user.id),
+    db.testAttempt.findFirst({
+      where: { userId: user.id, status: "IN_PROGRESS", expiresAt: { gt: new Date() } },
+      select: { id: true, totalQuestions: true },
+    }),
+    db.interviewSession.findFirst({
+      where: { userId: user.id, status: "IN_PROGRESS", expiresAt: { gt: new Date() } },
+      select: { id: true, maxQuestions: true },
+    }),
+  ]);
+
+  const [savedCount, packCount, run] = await Promise.all([
+    countBookmarks(user.id),
+    db.prepPack.count({ where: { isActive: true } }),
+    streak(user.id),
+  ]);
+  const streakHint =
+    run.current > 0
+      ? `${run.current}-day streak`
+      : submittedHint(attempts.length + interviews.length);
+
+  const submitted = attempts.filter((a) => a.status === "SUBMITTED");
+  const completed = interviews.filter((i) => i.status === "COMPLETED" && i.overallScore > 0);
+  const bestTest = submitted.length > 0 ? Math.max(...submitted.map((a) => a.score)) : null;
+  const bestRound = completed.length > 0 ? Math.max(...completed.map((i) => i.overallScore)) : null;
 
   return (
-    <div className="mx-auto max-w-6xl space-y-6">
+    <div className="mx-auto max-w-5xl">
       <PageHeader
         title="Interview prep"
-        description="Practise the three rounds every tech hire goes through — aptitude, technical and coding — with an AI interviewer that scores your answers and tells you what to fix."
-        actions={
-          <Button asChild variant="outline" size="lg" className="rounded-full">
-            <Link href="/interview/prep">
-              <BookOpenCheck /> Question bank
-            </Link>
-          </Button>
-        }
+        description="Practise the three things every placement asks for: the written test, the interview itself, and a CV that gets past the filter."
       />
 
-      {live && (
-        <Link
-          href={`/interview/session/${live.id}`}
-          className="flex items-center justify-between gap-3 rounded-2xl border border-primary/40 bg-primary/5 p-4 text-sm hover:bg-primary/10"
-        >
-          <span>
-            <span className="font-medium">You have a {roundConfig[live.round as RoundKey].label.toLowerCase()} interview in progress</span>
-            <span className="block text-muted-foreground">Started {day(live.startedAt)} — pick up where you left off.</span>
-          </span>
-          <ArrowRight className="size-4 shrink-0" />
-        </Link>
+      {(openTest || openInterview) && (
+        <div className="mb-6 rounded-2xl border border-primary/30 bg-primary/5 p-4 sm:p-5">
+          <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+            <div className="min-w-0">
+              <p className="font-semibold">You have something open</p>
+              <p className="text-sm text-muted-foreground">
+                {openTest ? `A written test of ${openTest.totalQuestions} questions is still running.` : null}
+                {openTest && openInterview ? " " : null}
+                {openInterview ? `A mock interview of ${openInterview.maxQuestions} questions is waiting on your next answer.` : null}
+              </p>
+            </div>
+            <div className="flex shrink-0 gap-2">
+              {openTest && (
+                <Button asChild className="rounded-full">
+                  <Link href={`/interview/tests/${openTest.id}`}>Resume test</Link>
+                </Button>
+              )}
+              {openInterview && (
+                <Button asChild className="rounded-full" variant={openTest ? "outline" : "default"}>
+                  <Link href={`/interview/mock/${openInterview.id}`}>Resume interview</Link>
+                </Button>
+              )}
+            </div>
+          </div>
+        </div>
       )}
 
-      <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
-        <StatCard label="Interviews completed" value={stats.completed} icon={Trophy} />
-        <StatCard label="Average score" value={`${stats.averagePct}%`} icon={Target} />
-        <StatCard label="Questions in the bank" value={counts.reduce((n, c) => n + c._count, 0)} icon={BookOpenCheck} />
-        <StatCard label="Rounds available" value={rounds.filter((r) => r.available >= 2).length} hint="Aptitude · Technical · Coding" icon={MessageSquareText} />
+      <div className="mb-8 grid gap-4 sm:grid-cols-3">
+        <StatCard label="Tests taken" value={submitted.length} hint={bestTest !== null ? `Best ${Math.round(bestTest)}%` : "No scores yet"} icon={ListChecks} />
+        <StatCard label="Mock interviews" value={interviews.length} hint={bestRound !== null ? `Best ${Math.round(bestRound)}/100` : "No scores yet"} icon={MessagesSquare} />
+        <StatCard
+          label="CV score"
+          value={resume?.atsScore != null ? `${resume.atsScore}` : "—"}
+          hint={resume ? `${resume.originalFilename}` : "No CV uploaded"}
+          icon={FileUser}
+        />
       </div>
 
-      {pro ? (
-        <>
-          <ResumeReviewCard hasResume={Boolean(resume)} />
-          <StartInterviewForm rounds={rounds} hasResume={Boolean(resume)} />
-        </>
-      ) : (
-        <section className="rounded-2xl border border-primary/30 bg-card p-5 shadow-xs">
-          <span className="flex size-10 items-center justify-center rounded-xl bg-primary/12 text-primary">
-            <Sparkles className="size-5" />
-          </span>
-          <h2 className="mt-3 font-semibold">Mock interviews are part of Pro</h2>
-          <p className="mt-1 max-w-2xl text-sm text-muted-foreground">
-            Pro unlocks unlimited AI mock interviews across all three rounds, with follow-up questions, a scored report and a record of every attempt.
-            The question bank below is free — read the questions and model answers any time.
-          </p>
-          <div className="mt-4 flex flex-wrap gap-3">
-            <Button asChild size="lg" className="rounded-full">
-              <Link href="/billing?from=interview">See Pro plans</Link>
-            </Button>
-            <Button asChild variant="outline" size="lg" className="rounded-full">
-              <Link href="/interview/prep">Browse the question bank</Link>
-            </Button>
-          </div>
-        </section>
-      )}
+      <div className="grid gap-4 md:grid-cols-3">
+        <ModuleCard
+          href="/interview/tests"
+          icon={ListChecks}
+          title="Written tests"
+          description="Timed aptitude, technical and HR papers with negative marking, drawn from a bank of a thousand questions."
+          cta="Take a test"
+        />
+        <ModuleCard
+          href="/interview/mock"
+          icon={BrainCircuit}
+          title="Mock interview"
+          description="A conversational round that follows up on what you actually say, then marks you against a rubric."
+          cta="Start a round"
+        />
+        <ModuleCard
+          href="/interview/cv"
+          icon={FileUser}
+          title="CV review"
+          description="An ATS readability score out of 100, every point explained, plus a match against any job description."
+          cta={resume ? "Open your review" : "Upload your CV"}
+        />
+      </div>
 
-      <section className="rounded-2xl border bg-card p-5 shadow-xs">
-        <h2 className="font-semibold">Your past interviews</h2>
-        {stats.sessions.length === 0 ? (
-          <p className="mt-2 text-sm text-muted-foreground">No completed interviews yet. Your reports will collect here.</p>
+      {/* The supporting screens: revision rather than new practice. */}
+      <div className="mt-4 grid gap-3 sm:grid-cols-3">
+        <SubLink
+          href="/interview/progress"
+          icon={TrendingUp}
+          title="My progress"
+          hint={streakHint}
+        />
+        <SubLink
+          href="/interview/bookmarks"
+          icon={Bookmark}
+          title="Saved questions"
+          hint={savedCount > 0 ? `${savedCount} kept for revision` : "Nothing saved yet"}
+        />
+        <SubLink
+          href="/interview/packs"
+          icon={Package}
+          title="Prep packs"
+          hint={packCount > 0 ? `${packCount} ready to start` : "Company-specific papers"}
+        />
+      </div>
+
+      <section className="mt-10">
+        <h2 className="mb-4 text-lg font-semibold">Recent activity</h2>
+        {submitted.length === 0 && interviews.length === 0 ? (
+          <EmptyState
+            icon={Timer}
+            title="Nothing practised yet"
+            description="Start with a 20-question aptitude test — it takes 20 minutes and shows you where you stand."
+            action={
+              <Button asChild className="rounded-full">
+                <Link href="/interview/tests">Take a test</Link>
+              </Button>
+            }
+          />
         ) : (
-          <ul className="mt-3 divide-y">
-            {stats.sessions.map((s) => {
-              const pct = s.maxScore ? Math.round((s.score / s.maxScore) * 100) : 0;
-              return (
-                <li key={s.id}>
-                  <Link href={`/interview/session/${s.id}/report`} className="flex flex-wrap items-center justify-between gap-3 py-3 hover:text-primary">
-                    <span className="flex min-w-0 items-center gap-2 text-sm">
-                      <Badge variant="secondary">{roundConfig[s.round as RoundKey].label}</Badge>
-                      <span className="truncate">
-                        {s.domainTag ? (getDomain(s.domainTag)?.name ?? s.domainTag) : "General"} · {skillLevelLabels[s.level]}
-                      </span>
-                    </span>
-                    <span className="flex shrink-0 items-center gap-3 text-sm">
-                      <span className="tabular-nums">
-                        {s.score}/{s.maxScore} ({pct}%)
-                      </span>
-                      <span className="text-xs text-muted-foreground">{day(s.startedAt)}</span>
-                    </span>
-                  </Link>
-                </li>
-              );
-            })}
+          <ul className="space-y-3">
+            {submitted.map((a) => (
+              <li key={a.id} className="flex flex-wrap items-center gap-3 rounded-2xl border bg-card p-4 shadow-xs">
+                <ListChecks className="size-5 shrink-0 text-muted-foreground" />
+                <div className="min-w-0 flex-1">
+                  <p className="font-medium">{a.category.name} test</p>
+                  <p className="text-sm text-muted-foreground">
+                    {a.correctAnswers}/{a.totalQuestions} correct · {Math.round(a.accuracy)}% accuracy · {minutes(a.secondsSpent)}
+                  </p>
+                </div>
+                <Badge variant="secondary" className="tabular-nums">{Math.round(a.score)}%</Badge>
+                <Button asChild size="sm" variant="ghost" className="rounded-full">
+                  <Link href={`/interview/tests/${a.id}/review`}>Review</Link>
+                </Button>
+              </li>
+            ))}
+            {interviews.map((i) => (
+              <li key={i.id} className="flex flex-wrap items-center gap-3 rounded-2xl border bg-card p-4 shadow-xs">
+                <MessagesSquare className="size-5 shrink-0 text-muted-foreground" />
+                <div className="min-w-0 flex-1">
+                  <p className="font-medium">
+                    {INTERVIEW_TYPE_LABELS[i.type]}
+                    {i.company?.name || i.customCompany ? ` · ${i.company?.name ?? i.customCompany}` : ""}
+                  </p>
+                  <p className="text-sm text-muted-foreground">
+                    {i._count.answers} question{i._count.answers === 1 ? "" : "s"} · {minutes(i.secondsSpent)}
+                    {i.report?.isPartial ? " · partial" : ""}
+                  </p>
+                </div>
+                <Badge variant={i.status === "COMPLETED" ? "secondary" : "outline"}>
+                  {i.status === "COMPLETED" ? (i.report?.ratingBand ?? "Done") : i.status === "IN_PROGRESS" ? "In progress" : "Abandoned"}
+                </Badge>
+                {i.status === "COMPLETED" && (
+                  <Button asChild size="sm" variant="ghost" className="rounded-full">
+                    <Link href={`/interview/mock/${i.id}/report`}>Report</Link>
+                  </Button>
+                )}
+              </li>
+            ))}
           </ul>
         )}
       </section>
     </div>
+  );
+}
+
+function ModuleCard({
+  href,
+  icon: Icon,
+  title,
+  description,
+  cta,
+}: {
+  href: string;
+  icon: React.ComponentType<{ className?: string }>;
+  title: string;
+  description: string;
+  cta: string;
+}) {
+  return (
+    <Link
+      href={href}
+      className="group flex flex-col rounded-2xl border bg-card p-5 shadow-xs transition-shadow duration-300 hover:shadow-lg"
+    >
+      <span className="flex size-11 items-center justify-center rounded-xl bg-primary/10 text-primary transition-transform duration-300 group-hover:scale-110">
+        <Icon className="size-5" />
+      </span>
+      <p className="mt-4 font-semibold">{title}</p>
+      <p className="mt-1.5 flex-1 text-sm text-muted-foreground">{description}</p>
+      <span className="mt-4 inline-flex items-center gap-1 text-sm font-medium text-primary">
+        {cta}
+        <ArrowRight className="size-4 transition-transform duration-300 group-hover:translate-x-1" />
+      </span>
+    </Link>
   );
 }

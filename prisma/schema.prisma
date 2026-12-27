@@ -60,9 +60,16 @@ model User {
   projectPurchases ProjectPurchase[]
   projectReviews   ProjectReview[]
   payouts          Payout[]
+  interviewPrefs   InterviewPreference?
+  testAttempts     TestAttempt[]
   interviews       InterviewSession[]
+  resumeUploads    ResumeUpload[]
+  ragDocuments     RagDocument[]
+  ragRetrievals    RagRetrievalLog[]
 
   @@map("user")
+  questionBookmarks TestQuestionBookmark[]
+  questionReports   TestQuestionReport[]
 }
 
 model Session {
@@ -932,147 +939,661 @@ model UsageCounter {
   @@id([provider, metric, day])
   @@index([day])
 }
+/**
+ * --------------------------------------------------------------------------
+ */
+/**
+ * Interview preparation
+ */
+/**
+ * --------------------------------------------------------------------------
+ */
 
-/* -------------------------------------------------------------------------- */
-/* Interview preparation                                                       */
-/* -------------------------------------------------------------------------- */
-
-enum InterviewRound {
-  APTITUDE
+enum InterviewType {
   TECHNICAL
-  CODING
-}
-
-enum InterviewKind {
-  MCQ
-  SHORT_ANSWER
-  CODING
-}
-
-enum InterviewMode {
-  TEXT
-  VOICE
+  HR
+  MANAGERIAL
+  MIXED
 }
 
 enum InterviewStatus {
   IN_PROGRESS
   COMPLETED
   ABANDONED
+  EXPIRED
 }
 
-/// Curated question bank. Admins edit these; the AI only asks follow-ups.
-model InterviewQuestion {
-  id          String        @id @default(cuid())
-  round       InterviewRound
-  kind        InterviewKind
-  /// Empty for aptitude questions, which apply to every domain.
-  domainTags  String[]
-  level       Level         @default(BEGINNER)
-  topic       String
-  prompt      String
-  /// MCQ only.
-  options     String[]
-  answerIndex Int?
-  /// What a strong answer covers; shown after answering and used to grade.
-  modelAnswer String?
-  explanation String?
-  /// Coding questions.
-  starterCode String?
-  language    String?
-  hints       String[]
-  /// Rough minutes an interviewer would allow.
-  minutes     Int           @default(3)
-  isActive    Boolean       @default(true)
-  isSample    Boolean       @default(false)
-  createdAt   DateTime      @default(now())
-  updatedAt   DateTime      @updatedAt
-  answers     InterviewAnswer[]
+/// Interview prep grades work easy/medium/hard, unlike certifications.
+enum PrepDifficulty {
+  EASY
+  MEDIUM
+  HARD
+}
 
-  @@index([round, level])
+/// How a student describes themselves when setting up a round. Deliberately
+/// separate from ExperienceLevel, which describes a job opening.
+enum PrepExperience {
+  FRESHER
+  JUNIOR
+  MID
+  SENIOR
+}
+
+enum InterviewStage {
+  WARM_UP
+  CORE
+  DEEP_DIVE
+  WRAP_UP
+}
+
+enum MessageRole {
+  INTERVIEWER
+  CANDIDATE
+  SYSTEM
+}
+
+enum TestStatus {
+  IN_PROGRESS
+  SUBMITTED
+  EXPIRED
+}
+
+enum TestSection {
+  QUANTITATIVE
+  LOGICAL
+  VERBAL
+  DATA_INTERPRETATION
+  TECHNICAL
+  HR
+  GENERAL
+}
+
+enum AnswerOption {
+  A
+  B
+  C
+  D
+}
+
+enum RagStatus {
+  PENDING
+  INDEXED
+  FAILED
+}
+
+/* -------------------------------------------------------------------------- */
+/* Targets: the company and role a student is preparing for                     */
+/* -------------------------------------------------------------------------- */
+
+model InterviewCompany {
+  id             String   @id @default(cuid())
+  name           String   @unique
+  industry       String?
+  description    String?
+  /// Free text an admin writes about how this company interviews; fed to the AI.
+  interviewStyle String?
+  isActive       Boolean  @default(true)
+  /// Added by a student rather than curated by an admin.
+  isCustom       Boolean  @default(false)
+  isSample       Boolean  @default(false)
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  roles       InterviewRole[]
+  preferences InterviewPreference[]
+  attempts    TestAttempt[]
+  sessions    InterviewSession[]
+  packs       PrepPack[]
+
   @@index([isActive])
 }
 
-/// One mock interview attempt.
-model InterviewSession {
-  id           String          @id @default(cuid())
-  userId       String
-  user         User            @relation(fields: [userId], references: [id], onDelete: Cascade)
-  round        InterviewRound
-  /// Domain the questions were drawn from; empty for mixed aptitude rounds.
-  domainTag    String?
-  level        Level           @default(BEGINNER)
-  status       InterviewStatus @default(IN_PROGRESS)
-  /// VOICE sessions are spoken aloud and answered by dictation.
-  mode         InterviewMode   @default(TEXT)
-  score        Int             @default(0)
-  maxScore     Int             @default(0)
-  /// AI summary of the whole round.
-  summary      String?
-  strengths    String[]
-  improvements String[]
-  aiModel      String?
-  startedAt    DateTime        @default(now())
-  completedAt  DateTime?
-  answers      InterviewAnswer[]
+model InterviewRole {
+  id          String           @id @default(cuid())
+  title       String           @unique
+  description String?
+  keySkills   String[]
+  levels      PrepExperience[]
+  isActive    Boolean          @default(true)
+  isSample    Boolean          @default(false)
+  createdAt   DateTime         @default(now())
+  updatedAt   DateTime         @updatedAt
 
-  @@index([userId, startedAt])
+  companies   InterviewCompany[]
+  preferences InterviewPreference[]
+  attempts    TestAttempt[]
+  sessions    InterviewSession[]
+
+  @@index([isActive])
 }
 
-/// One question inside a session, with the student's answer and its grade.
-model InterviewAnswer {
-  id           String             @id @default(cuid())
-  sessionId    String
-  session      InterviewSession   @relation(fields: [sessionId], references: [id], onDelete: Cascade)
-  questionId   String?
-  question     InterviewQuestion? @relation(fields: [questionId], references: [id], onDelete: SetNull)
-  order        Int
-  kind         InterviewKind
-  /// Snapshot, so edits to the bank never rewrite past interviews.
-  prompt       String
-  options      String[]
-  answerIndex  Int?
-  answerText   String?
-  language     String?
-  /// Follow-up asked by the AI after the main answer, and the reply to it.
-  followUp     String?
-  followUpText String?
-  score        Int                @default(0)
-  maxScore     Int                @default(10)
-  feedback     String?
-  isCorrect    Boolean?
-  secondsSpent Int?
-  answeredAt   DateTime?
+/// A student's remembered answers to the "set up your round" form.
+model InterviewPreference {
+  userId          String            @id
+  user            User              @relation(fields: [userId], references: [id], onDelete: Cascade)
+  interviewType   InterviewType     @default(TECHNICAL)
+  companyId       String?
+  company         InterviewCompany? @relation(fields: [companyId], references: [id], onDelete: SetNull)
+  customCompany   String?
+  roleId          String?
+  role            InterviewRole?    @relation(fields: [roleId], references: [id], onDelete: SetNull)
+  customRole      String?
+  experience      PrepExperience    @default(FRESHER)
+  difficulty      PrepDifficulty    @default(MEDIUM)
+  questionCount   Int               @default(5)
+  durationMinutes Int               @default(20)
+  updatedAt       DateTime          @updatedAt
+}
 
-  @@unique([sessionId, order])
+/* -------------------------------------------------------------------------- */
+/* Written tests                                                                */
+/* -------------------------------------------------------------------------- */
+
+/// Admin-defined shape of a test: how many questions, how long, how it scores.
+model TestTemplate {
+  id                String         @id @default(cuid())
+  name              String         @unique
+  section           TestSection    @default(QUANTITATIVE)
+  questionCount     Int            @default(15)
+  durationMinutes   Int            @default(20)
+  difficulty        PrepDifficulty @default(MEDIUM)
+  /// Section mix for a mixed paper: [{ section, count }].
+  sections          Json           @default("[]")
+  negativeMarking   Boolean        @default(false)
+  negativeMarkValue Float          @default(0.25)
+  isActive          Boolean        @default(true)
+  isSample          Boolean        @default(false)
+  createdAt         DateTime       @default(now())
+  updatedAt         DateTime       @updatedAt
+
+  @@index([isActive])
+}
+
+model TestCategory {
+  id          String   @id @default(cuid())
+  slug        String   @unique
+  name        String   @unique
+  description String?
+  order       Int      @default(0)
+  isActive    Boolean  @default(true)
+  createdAt   DateTime @default(now())
+
+  questions TestQuestion[]
+  attempts  TestAttempt[]
+}
+
+model TestQuestion {
+  id            String         @id @default(cuid())
+  categoryId    String
+  category      TestCategory   @relation(fields: [categoryId], references: [id], onDelete: Cascade)
+  section       TestSection    @default(GENERAL)
+  topic         String?
+  text          String
+  optionA       String
+  optionB       String
+  optionC       String
+  optionD       String
+  correctOption AnswerOption   @default(A)
+  explanation   String?
+  /// Charts, tables and passages a data-interpretation question needs.
+  supportingData Json          @default("{}")
+  difficulty    PrepDifficulty @default(MEDIUM)
+  /// Rough minutes a candidate should need; used to size a paper.
+  minutes       Int            @default(1)
+  isActive      Boolean        @default(true)
+  isSample      Boolean        @default(false)
+  createdAt     DateTime       @default(now())
+  updatedAt     DateTime       @updatedAt
+
+  answers   TestAnswer[]
+  bookmarks TestQuestionBookmark[]
+  reports   TestQuestionReport[]
+
+  @@index([categoryId, section, difficulty])
+  @@index([isActive])
+}
+
+model TestAttempt {
+  id                String            @id @default(cuid())
+  userId            String
+  user              User              @relation(fields: [userId], references: [id], onDelete: Cascade)
+  categoryId        String
+  category          TestCategory      @relation(fields: [categoryId], references: [id], onDelete: Cascade)
+  status            TestStatus        @default(IN_PROGRESS)
+  companyId         String?
+  company           InterviewCompany? @relation(fields: [companyId], references: [id], onDelete: SetNull)
+  roleId            String?
+  role              InterviewRole?    @relation(fields: [roleId], references: [id], onDelete: SetNull)
+  difficulty        PrepDifficulty    @default(MEDIUM)
+  durationMinutes   Int               @default(20)
+  negativeMarking   Boolean           @default(false)
+  negativeMarkValue Float             @default(0.25)
+  /// The paper, fixed at start so a question edit never rewrites an attempt.
+  questionIds       String[]
+  /// Per-section counts for a mixed paper.
+  sections          Json              @default("[]")
+  /// Answers in flight, written by the autosave endpoint.
+  autosaveState     Json              @default("{}")
+  score             Float             @default(0)
+  rawMarks          Float             @default(0)
+  maxMarks          Float             @default(0)
+  accuracy          Float             @default(0)
+  totalQuestions    Int               @default(0)
+  correctAnswers    Int               @default(0)
+  secondsSpent      Int               @default(0)
+  sectionScores     Json              @default("{}")
+  difficultyScores  Json              @default("{}")
+  weakTopics        String[]
+  startedAt         DateTime          @default(now())
+  expiresAt         DateTime?
+  submittedAt       DateTime?
+
+  answers TestAnswer[]
+
+  @@index([userId, startedAt])
+  @@index([status, expiresAt])
+}
+
+model TestAnswer {
+  id              String        @id @default(cuid())
+  attemptId       String
+  attempt         TestAttempt   @relation(fields: [attemptId], references: [id], onDelete: Cascade)
+  questionId      String
+  question        TestQuestion  @relation(fields: [questionId], references: [id], onDelete: Cascade)
+  selectedOption  AnswerOption?
+  isCorrect       Boolean       @default(false)
+  markedForReview Boolean       @default(false)
+  secondsSpent    Int           @default(0)
+  marksAwarded    Float         @default(0)
+
+  @@unique([attemptId, questionId])
   @@index([questionId])
 }
 
-enum InterviewMaterialKind {
-  VIDEO
-  DOC
-  PRACTICE
-  LINK
+/* -------------------------------------------------------------------------- */
+/* Mock interviews                                                              */
+/* -------------------------------------------------------------------------- */
+
+/// Curated opening questions. The AI asks follow-ups from these, never instead.
+model InterviewQuestion {
+  id         String         @id @default(cuid())
+  type       InterviewType  @default(TECHNICAL)
+  text       String
+  topic      String?
+  domainTags String[]
+  difficulty PrepDifficulty @default(MEDIUM)
+  isActive   Boolean        @default(true)
+  isSample   Boolean        @default(false)
+  createdAt  DateTime       @default(now())
+  updatedAt  DateTime       @updatedAt
+
+  @@index([type, difficulty])
+  @@index([isActive])
 }
 
-/// Study material shown in the interview prep area: videos that play inside
-/// the app, sheets and PDFs that open at their source, and practice sites.
-model InterviewMaterial {
-  id            String                @id @default(cuid())
-  round         InterviewRound
-  kind          InterviewMaterialKind @default(LINK)
-  title         String
-  description   String?
-  /// Credit for whoever made it, e.g. "CareerRide" or "takeuforward".
-  source        String?
-  url           String
-  /// Empty means it suits every role.
-  domainTags    String[]
-  order         Int                   @default(0)
-  isActive      Boolean               @default(true)
-  linkStatus    LinkStatus            @default(UNCHECKED)
-  lastCheckedAt DateTime?
-  createdAt     DateTime              @default(now())
-  updatedAt     DateTime              @updatedAt
+model InterviewSession {
+  id              String            @id @default(cuid())
+  userId          String
+  user            User              @relation(fields: [userId], references: [id], onDelete: Cascade)
+  type            InterviewType     @default(TECHNICAL)
+  status          InterviewStatus   @default(IN_PROGRESS)
+  companyId       String?
+  company         InterviewCompany? @relation(fields: [companyId], references: [id], onDelete: SetNull)
+  customCompany   String?
+  roleId          String?
+  role            InterviewRole?    @relation(fields: [roleId], references: [id], onDelete: SetNull)
+  customRole      String?
+  /// Grounds the questions in what the student actually did.
+  resumeId        String?
+  resume          ResumeUpload?     @relation(fields: [resumeId], references: [id], onDelete: SetNull)
+  experience      PrepExperience    @default(FRESHER)
+  difficulty      PrepDifficulty    @default(MEDIUM)
+  maxQuestions    Int               @default(5)
+  durationMinutes Int               @default(20)
+  stage           InterviewStage    @default(WARM_UP)
+  /// False for a one-shot round with no AI follow-ups.
+  isInteractive   Boolean           @default(true)
+  aiModel         String?
+  overallScore    Float             @default(0)
+  communication   Float             @default(0)
+  technical       Float             @default(0)
+  confidence      Float             @default(0)
+  secondsSpent    Int               @default(0)
+  /// Set when the answers look pasted or off-topic; an admin reviews these.
+  isFlagged       Boolean           @default(false)
+  flagReason      String?
+  startedAt       DateTime          @default(now())
+  lastActivityAt  DateTime          @updatedAt
+  expiresAt       DateTime?
+  completedAt     DateTime?
 
-  @@index([round, isActive])
+  answers  InterviewAnswer[]
+  messages InterviewMessage[]
+  report   InterviewReport?
+
+  @@index([userId, startedAt])
+  @@index([status, expiresAt])
+}
+
+/// One question and the answer given to it.
+model InterviewAnswer {
+  id           String         @id @default(cuid())
+  sessionId    String
+  session      InterviewSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  order        Int
+  questionText String
+  answerText   String?
+  stage        InterviewStage @default(CORE)
+  isFollowUp   Boolean        @default(false)
+  difficulty   PrepDifficulty @default(MEDIUM)
+  /// What the retriever supplied when this question was written.
+  contextNote  String?
+  secondsSpent Int            @default(0)
+  createdAt    DateTime       @default(now())
+
+  @@unique([sessionId, order])
+}
+
+/// The conversation as the student saw it, including the AI's own turns.
+model InterviewMessage {
+  id          String           @id @default(cuid())
+  sessionId   String
+  session     InterviewSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  role        MessageRole      @default(INTERVIEWER)
+  content     String
+  stage       InterviewStage   @default(CORE)
+  isFollowUp  Boolean          @default(false)
+  /// RagChunk ids that grounded this turn, for the admin RAG monitor.
+  chunkIds    String[]
+  createdAt   DateTime         @default(now())
+
+  @@index([sessionId, createdAt])
+}
+
+model InterviewReport {
+  id                String           @id @default(cuid())
+  sessionId         String           @unique
+  session           InterviewSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  rubricVersion     String           @default("v1.0")
+  overallScore      Float            @default(0)
+  ratingBand        String?
+  dimensionScores   Json             @default("{}")
+  strengths         String[]
+  weaknesses        String[]
+  /// Per-question marks and comments: [{ order, score, comment }].
+  questionBreakdown Json             @default("[]")
+  improvementPlan   Json             @default("[]")
+  recommendedTopics String[]
+  /// Resource ids from our own library, so the plan links somewhere real.
+  resourceIds       String[]
+  summary           String?
+  previousScore     Float?
+  scoreDelta        Float?
+  /// True when the session was abandoned and this covers part of a round.
+  isPartial         Boolean          @default(false)
+  createdAt         DateTime         @default(now())
+}
+
+/* -------------------------------------------------------------------------- */
+/* Resume upload, parsing and ATS                                               */
+/* -------------------------------------------------------------------------- */
+
+/// An uploaded CV. Distinct from Resume, which is the builder's own document.
+/// The file itself lives in R2 under fileKey; never in the database.
+model ResumeUpload {
+  id               String   @id @default(cuid())
+  userId           String
+  user             User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  fileKey          String
+  originalFilename String
+  fileType         String   @default("pdf")
+  fileSizeBytes    Int      @default(0)
+  /// How the text came out: native, ocr, or manual.
+  extractionMethod String   @default("native")
+  /// The student ticked the box allowing AI to read this CV.
+  aiConsent        Boolean  @default(false)
+  /// They reviewed the parsed fields and confirmed them.
+  isConfirmed      Boolean  @default(false)
+  rawText          String
+  atsScore         Float    @default(0)
+  uploadedAt       DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+
+  parsed   ResumeParsed?
+  sessions InterviewSession[]
+
+  @@index([userId, uploadedAt])
+}
+
+model ResumeParsed {
+  resumeId                  String       @id
+  resume                    ResumeUpload @relation(fields: [resumeId], references: [id], onDelete: Cascade)
+  fullName                  String?
+  email                     String?
+  phone                     String?
+  location                  String?
+  professionalSummary       String?
+  education                 Json         @default("[]")
+  collegeUniversity         String?
+  degree                    String?
+  graduationYear            String?
+  technicalSkills           String[]
+  programmingLanguages      String[]
+  frameworks                String[]
+  technologies              String[]
+  projects                  Json         @default("[]")
+  workExperience            Json         @default("[]")
+  internships               Json         @default("[]")
+  certifications            Json         @default("[]")
+  achievements              Json         @default("[]")
+  positionsOfResponsibility Json         @default("[]")
+  /// Full ATS breakdown: score, section marks, keyword hits, fixes.
+  atsAnalysis               Json         @default("{}")
+  /// Last job-description comparison run against this CV.
+  jdAnalysis                Json         @default("{}")
+  updatedAt                 DateTime     @updatedAt
+}
+
+/* -------------------------------------------------------------------------- */
+/* Retrieval (RAG)                                                              */
+/* -------------------------------------------------------------------------- */
+
+/// Admin-written interview knowledge: company notes, topic primers, model
+/// answers. Indexed into RagDocument so the AI can ground its questions.
+model InterviewKnowledge {
+  id        String         @id @default(cuid())
+  title     String
+  topic     String?
+  type      InterviewType?
+  company   String?
+  role      String?
+  sourceUrl String?
+  content   String
+  isActive  Boolean        @default(true)
+  isSample  Boolean        @default(false)
+  createdAt DateTime       @default(now())
+  updatedAt DateTime       @updatedAt
+
+  @@index([isActive])
+}
+
+model RagDocument {
+  id             String    @id @default(cuid())
+  title          String
+  /// knowledge | resume | project | skill
+  documentType   String
+  /// Where it came from, e.g. "knowledge:<id>" or "resume:<id>:skills".
+  sourceRef      String
+  /// Null means the document is shared; set means it is this student's only.
+  userId         String?
+  user           User?     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  resumeId       String?
+  company        String?
+  role           String?
+  topic          String?
+  /// sha256 of the cleaned text; lets a re-index skip unchanged content.
+  contentHash    String
+  chunkCount     Int       @default(0)
+  embeddingModel String
+  status         RagStatus @default(PENDING)
+  errorMessage   String?
+  indexedAt      DateTime?
+  createdAt      DateTime  @default(now())
+
+  chunks RagChunk[]
+
+  @@unique([documentType, sourceRef, userId])
+  @@index([status])
+  @@index([userId])
+}
+
+/// A chunk and its embedding. The embedding is a pgvector column so similarity
+/// search runs inside Postgres — reading every row out to score it in Node is
+/// what makes retrieval expensive on a metered database.
+model RagChunk {
+  id         String      @id @default(cuid())
+  documentId String
+  document   RagDocument @relation(fields: [documentId], references: [id], onDelete: Cascade)
+  chunkIndex Int         @default(0)
+  text       String
+  metadata   Json        @default("{}")
+  embedding  Unsupported("vector(768)")?
+
+  @@unique([documentId, chunkIndex])
+}
+
+/// One retrieval, kept so admins can see what the AI was actually shown.
+model RagRetrievalLog {
+  id             String   @id @default(cuid())
+  userId         String?
+  user           User?    @relation(fields: [userId], references: [id], onDelete: SetNull)
+  sessionId      String?
+  queryText      String
+  filtersUsed    Json     @default("{}")
+  retrievedCount Int      @default(0)
+  topScore       Float    @default(0)
+  chunkIds       String[]
+  latencyMs      Int      @default(0)
+  errorMessage   String?
+  createdAt      DateTime @default(now())
+
+  @@index([createdAt])
+}
+
+/* -------------------------------------------------------------------------- */
+/* AI plumbing                                                                  */
+/* -------------------------------------------------------------------------- */
+
+/// How the interview AI behaves. One active row; admins edit it in /admin/interview.
+model InterviewAiConfig {
+  id                     String   @id @default(cuid())
+  maxQuestions           Int      @default(6)
+  sessionDurationMinutes Int      @default(20)
+  maxTokensPerCall       Int      @default(1024)
+  /// How long an abandoned session can be resumed for.
+  sessionRecoveryHours   Int      @default(24)
+  rubricVersion          String   @default("v1.0")
+  promptTemplates        Json     @default("{}")
+  technicalRubricWeights Json     @default("{}")
+  hrRubricWeights        Json     @default("{}")
+  isActive               Boolean  @default(true)
+  updatedAt              DateTime @updatedAt
+}
+
+/// Short-lived cache of model replies, keyed by a hash of the prompt. Keeps a
+/// retried question or a re-opened report from spending the daily quota twice.
+model AiCache {
+  cacheKey  String   @id
+  value     Json
+  expiresAt DateTime
+  createdAt DateTime @default(now())
+
+  @@index([expiresAt])
+}
+
+
+// ---------------------------------------------------------------------------
+// Interview prep — student depth and admin quality
+// ---------------------------------------------------------------------------
+
+/// Why a student says a question is wrong. Kept short so the form is one tap.
+enum QuestionReportReason {
+  WRONG_ANSWER
+  UNCLEAR
+  TYPO
+  DUPLICATE
+  OFF_TOPIC
+  OTHER
+}
+
+enum QuestionReportStatus {
+  OPEN
+  RESOLVED
+  DISMISSED
+}
+
+/// A question a student kept to revisit. Composite key, so saving twice is a no-op.
+model TestQuestionBookmark {
+  userId     String
+  questionId String
+  /// Why they kept it, in their own words. Optional.
+  note       String?
+  createdAt  DateTime     @default(now())
+  user       User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  question   TestQuestion @relation(fields: [questionId], references: [id], onDelete: Cascade)
+
+  @@id([userId, questionId])
+  @@index([userId, createdAt])
+}
+
+/// A student saying a question is broken. This is our only signal that the
+/// bank has a fault in it, so it goes to an admin queue rather than a log.
+model TestQuestionReport {
+  id           String               @id @default(cuid())
+  questionId   String
+  question     TestQuestion         @relation(fields: [questionId], references: [id], onDelete: Cascade)
+  userId       String
+  user         User                 @relation(fields: [userId], references: [id], onDelete: Cascade)
+  reason       QuestionReportReason @default(OTHER)
+  note         String?
+  status       QuestionReportStatus @default(OPEN)
+  /// What the admin did about it, for the student who asked.
+  resolution   String?
+  resolvedAt   DateTime?
+  resolvedById String?
+  createdAt    DateTime             @default(now())
+
+  @@index([status, createdAt])
+  @@index([questionId])
+  @@unique([questionId, userId])
+}
+
+/// A ready-made revision plan: "prepare for TCS" builds the paper and the
+/// interview for you instead of making a student guess the settings.
+model PrepPack {
+  slug            String           @id
+  name            String
+  /// One line shown on the card.
+  tagline         String?
+  description     String?
+  companyId       String?
+  company         InterviewCompany? @relation(fields: [companyId], references: [id], onDelete: SetNull)
+  categorySlug    String           @default("aptitude")
+  sections        TestSection[]
+  difficulties    PrepDifficulty[]
+  questionCount   Int              @default(20)
+  durationMinutes Int              @default(20)
+  negativeMarking Boolean          @default(true)
+  /// The mock round this pack suggests after the paper.
+  interviewType   InterviewType?
+  interviewRoleId String?
+  /// Topics this pack drills, shown on the card and matched to resources.
+  topics          String[]
+  sortOrder       Int              @default(0)
+  isActive        Boolean          @default(true)
+  isSample        Boolean          @default(false)
+  createdAt       DateTime         @default(now())
+  updatedAt       DateTime         @updatedAt
+
+  @@index([isActive, sortOrder])
 }
