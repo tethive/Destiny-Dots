@@ -30,12 +30,24 @@ export default async function EditListingPage(props: PageProps<"/marketplace/sel
       </Link>
       <PageHeader
         title={project.title}
-        eyebrow={<Badge variant="outline">{project.status === "PENDING" ? "in review" : project.status.toLowerCase()}</Badge>}
-        description={project.status === "APPROVED" ? "Live on the marketplace." : "Complete the listing and submit it for review."}
+        eyebrow={
+          <>
+            <Badge variant="outline">{project.status === "PENDING" ? "in review" : project.status.toLowerCase()}</Badge>
+            {project.isOfficial && <Badge className="ml-1">Official</Badge>}
+          </>
+        }
+        description={
+          project.status === "APPROVED"
+            ? "Live on the marketplace."
+            : project.isOfficial
+              ? "Complete the listing, then publish it — official listings skip review."
+              : "Complete the listing and submit it for review."
+        }
       />
       <ListingEditor
         project={{ ...project, hasBuyers: project._count.purchases > 0 }}
-        limits={{ min: settings.minPriceInr, max: settings.maxPriceInr, commissionPct: settings.commissionPct }}
+        limits={{ min: settings.minPriceInr, max: settings.maxPriceInr, commissionPct: project.isOfficial ? 0 : settings.commissionPct }}
+        official={project.isOfficial}
       />
     </div>
   );

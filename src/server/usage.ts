@@ -95,7 +95,7 @@ const GB = 1024 ** 3;
 
 export async function getUsageSummary() {
   const monthStartUtc = new Date(Date.UTC(new Date().getUTCFullYear(), new Date().getUTCMonth(), 1));
-  const [limits, today, month, dbSize, fileTotals, projectFileTotals, series, resendDaily, resendMonthly] = await Promise.all([
+  const [limits, today, month, dbSize, fileTotals, projectFileTotals, series, resendDaily, resendMonthly, lastGemini] = await Promise.all([
     getSetting("usage"),
     sums(istDay()),
     sums(istMonthStart()),
@@ -120,6 +120,13 @@ export async function getUsageSummary() {
       where: { provider: "resend", metric: "account_monthly", day: { gte: monthStartUtc } },
       orderBy: { updatedAt: "desc" },
     }),
+    // "0 AI requests" reads the same whether nothing has used Gemini yet or the
+    // key stopped working, so the card needs to say when it was last reached.
+    db.usageCounter.findFirst({
+      where: { provider: "gemini", metric: { in: ["calls", "embeddings"] } },
+      orderBy: { updatedAt: "desc" },
+      select: { updatedAt: true, metric: true },
+    }),
   ]);
 
   // Resend reports whole-account totals with every send; until the first report, use the app's own count.
@@ -134,6 +141,10 @@ export async function getUsageSummary() {
 
   const storedBytes = (fileTotals._sum.fileSize ?? 0) + (projectFileTotals._sum.size ?? 0);
   const storedObjects = fileTotals._count.fileKey + projectFileTotals._count;
+
+  const lastGeminiHint = lastGemini
+    ? ` Last reached ${lastGemini.updatedAt.toLocaleString("en-IN", { timeZone: "Asia/Kolkata", day: "numeric", month: "short", hour: "numeric", minute: "2-digit" })} (${lastGemini.metric}).`
+    : " Not reached yet — use “Test Gemini” to confirm the key works.";
 
   const providers: ProviderUsage[] = [
     {
@@ -280,10 +291,23 @@ export async function getUsageSummary() {
       name: "Google Gemini · AI interviews",
       configured: features.ai,
       dashboardUrl: "https://aistudio.google.com/app/apikey",
-      note: "Google caps free keys per day. When that cap is hit, interviews fall back to the question bank and rule-based scoring.",
+      note: features.ai
+        ? `Google caps free keys per day. When that cap is hit, interviews fall back to the question bank and rule-based scoring.${lastGeminiHint}`
+        : "GEMINI_API_KEY isn't set in Vercel, so interviews use the question bank and rule-based scoring. Nothing here will move until a key is added.",
       meters: [
-        { label: "AI requests", used: today("gemini:calls"), limit: limits.geminiDaily, unit: "count", period: "today" },
+        { label: "AI requests", used: today("gemini:calls"), limit: limits.geminiDaily, unit: "count", period: "today", hint: "Interview questions, grading and CV review" },
         { label: "AI requests", used: month("gemini:calls"), limit: null, unit: "count", period: "this month" },
+        {
+          // Indexing a knowledge document or a CV embeds it. These were being
+          // counted all along but had no meter, so the card read 0 while the
+          // key was in fact being used.
+          label: "Embeddings created",
+          used: month("gemini:embeddings"),
+          limit: null,
+          unit: "count",
+          period: "this month",
+          hint: "Search indexing for knowledge documents and CVs",
+        },
         {
           label: "Rate-limited or failed",
           used: month("gemini:rate_limited") + month("gemini:failed"),

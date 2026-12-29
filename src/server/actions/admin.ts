@@ -10,6 +10,8 @@ import { features } from "@/lib/env";
 import { disputeResolvedTemplate, payoutPaidTemplate, projectReviewedTemplate } from "@/lib/email-templates";
 import { decrypt } from "@/lib/security";
 import { cleanupImports, importJobs, importUpdates } from "@/server/importers";
+import { checkRecipientName } from "@/server/certificates";
+import { checkJobListings, purgeDeadJobs } from "@/server/job-health";
 import { checkLinks, inspectLink } from "@/server/link-check";
 import { sellerEarnings } from "@/server/marketplace";
 import { CATALOGUE_TAG } from "@/server/catalog";
@@ -388,6 +390,26 @@ export async function setCouponActive(id: string, isActive: boolean): Promise<Ad
   return { ok: true };
 }
 
+/**
+ * Deletes a coupon that was never redeemed. One that is attached to an order is
+ * kept on purpose: Order.couponId is optional, so Prisma would null it out and
+ * a paid order would quietly lose the record of why it was discounted.
+ * Switching it off stops redemptions and keeps the books intact.
+ */
+export async function deleteCoupon(id: string): Promise<AdminResult> {
+  const admin = await requireAdmin();
+  const coupon = await db.coupon.findUnique({ where: { id }, select: { code: true, usedCount: true, _count: { select: { orders: true } } } });
+  if (!coupon) return { ok: false, error: "That coupon no longer exists." };
+  const used = Math.max(coupon._count.orders, coupon.usedCount);
+  if (used > 0) {
+    return { ok: false, error: `${coupon.code} was used on ${used} order${used === 1 ? "" : "s"} — deleting it would erase the discount from those records. Switch it off instead.` };
+  }
+  await db.coupon.delete({ where: { id } });
+  await audit(admin.id, "coupon.delete", "Coupon", id, { code: coupon.code });
+  revalidatePath("/admin/payments");
+  return { ok: true, message: `Coupon ${coupon.code} deleted` };
+}
+
 const pricingSchema = z.object({
   monthly: z.coerce.number().int().min(1),
   yearly: z.coerce.number().int().min(1),
@@ -526,6 +548,65 @@ export async function setCertificationResources(certificationId: string, resourc
   revalidatePath("/admin/content/certifications");
   revalidatePath(`/certifications/${cert.slug}`);
   return { ok: true, message: "Resources updated" };
+}
+
+/**
+ * Withdraws a certificate. The row is kept rather than deleted so the public
+ * verify page can say "this was withdrawn" instead of "no such certificate" —
+ * an employer holding a printed copy deserves an answer, not a blank.
+ */
+/**
+ * The printed name is fixed at claim time so a certificate cannot be quietly
+ * reassigned to somebody else; correcting a misspelling is an admin job, and
+ * the change is audited with both the old and the new spelling.
+ */
+export async function renameCertificateRecipient(id: string, name: string): Promise<AdminResult> {
+  const admin = await requireAdmin();
+  const named = checkRecipientName(name);
+  if (!named.ok) return { ok: false, error: named.error };
+  const cert = await db.certificate.findUnique({ where: { id }, select: { code: true, recipient: true } });
+  if (!cert) return { ok: false, error: "That certificate no longer exists." };
+  if (cert.recipient === named.name) return { ok: false, error: `${cert.code} already reads ${named.name}.` };
+  await db.certificate.update({ where: { id }, data: { recipient: named.name } });
+  await audit(admin.id, "certificate.rename", "Certificate", id, { code: cert.code, from: cert.recipient, to: named.name });
+  revalidatePath("/admin/certificates");
+  return { ok: true, message: `${cert.code} now reads ${named.name}` };
+}
+
+export async function revokeCertificate(id: string, reason: string): Promise<AdminResult> {
+  const admin = await requireAdmin();
+  const trimmed = reason.trim().slice(0, 200);
+  if (trimmed.length < 5) return { ok: false, error: "Give a short reason — it is shown on the verification page." };
+  const cert = await db.certificate.findUnique({ where: { id }, select: { code: true, revokedAt: true } });
+  if (!cert) return { ok: false, error: "That certificate no longer exists." };
+  if (cert.revokedAt) return { ok: false, error: "That certificate is already withdrawn." };
+  await db.certificate.update({ where: { id }, data: { revokedAt: new Date(), revokeReason: trimmed } });
+  await audit(admin.id, "certificate.revoke", "Certificate", id, { code: cert.code, reason: trimmed });
+  revalidatePath("/admin/certificates");
+  return { ok: true, message: `${cert.code} withdrawn` };
+}
+
+/** Puts a withdrawn certificate back, for a revocation made in error. */
+export async function restoreCertificate(id: string): Promise<AdminResult> {
+  const admin = await requireAdmin();
+  const cert = await db.certificate.findUnique({ where: { id }, select: { code: true } });
+  if (!cert) return { ok: false, error: "That certificate no longer exists." };
+  await db.certificate.update({ where: { id }, data: { revokedAt: null, revokeReason: null } });
+  await audit(admin.id, "certificate.restore", "Certificate", id, { code: cert.code });
+  revalidatePath("/admin/certificates");
+  return { ok: true, message: `${cert.code} restored` };
+}
+
+/** Runs the liveness check now instead of waiting for the nightly maintenance job. */
+export async function recheckJobs(): Promise<AdminResult> {
+  const admin = await requireAdmin();
+  const { checked, hidden, alive, unknown } = await checkJobListings(60);
+  const purged = await purgeDeadJobs();
+  await audit(admin.id, "job.recheck", "JobListing", null, { checked, hidden, purged });
+  revalidatePath("/admin/content/jobs");
+  if (!checked) return { ok: true, message: "No live listings to check." };
+  const parts = [`${alive} still open`, hidden ? `${hidden} hidden` : null, unknown ? `${unknown} unreachable` : null, purged ? `${purged} deleted` : null].filter(Boolean);
+  return { ok: true, message: `Checked ${checked} listings — ${parts.join(", ")}.` };
 }
 
 export async function deleteContent(kind: "update" | "job" | "cert", id: string): Promise<AdminResult> {
@@ -773,6 +854,27 @@ export async function saveUsageLimits(input: unknown): Promise<AdminResult> {
 }
 
 /** Sends one email to the admin inbox: checks delivery and refreshes Resend's account totals. */
+/**
+ * Sends one tiny prompt to Gemini so the admin can tell "nothing has used it
+ * yet" apart from "the key stopped working". It goes through the same askJson
+ * path the app uses, so a success means interviews will work too, and the call
+ * is counted like any other.
+ */
+export async function testGemini(): Promise<AdminResult> {
+  const admin = await requireAdmin();
+  if (!features.ai) return { ok: false, error: "GEMINI_API_KEY isn't set — add it in Vercel and redeploy." };
+  const { askJson } = await import("@/lib/ai");
+  const res = await askJson<{ ok: boolean }>("Reply with ok set to true.", {
+    system: "You are a connectivity probe. Answer only in the requested JSON shape.",
+    schema: { type: "object", properties: { ok: { type: "boolean" } }, required: ["ok"] },
+    maxOutputTokens: 16,
+  });
+  await audit(admin.id, "ai.test", "AppSetting", "gemini", { reached: Boolean(res) });
+  revalidatePath("/admin/usage");
+  if (!res) return { ok: false, error: "Gemini didn't answer. The key may be wrong, or the daily free quota is used up — check the server logs for the exact reason." };
+  return { ok: true, message: `Gemini answered on ${res.model}. The key works.` };
+}
+
 export async function sendUsageTestEmail(): Promise<AdminResult> {
   const admin = await requireAdmin();
   if (!features.email) return { ok: false, error: "Email isn't set up yet — add RESEND_API_KEY in Vercel." };

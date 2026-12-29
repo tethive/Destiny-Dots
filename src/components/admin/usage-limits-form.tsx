@@ -2,12 +2,12 @@
 
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import { LoaderCircle, Send } from "lucide-react";
+import { LoaderCircle, Send, Sparkles } from "lucide-react";
 import { toast } from "sonner";
 import { Field } from "@/components/admin/form-bits";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { saveUsageLimits, sendUsageTestEmail } from "@/server/actions/admin";
+import { saveUsageLimits, sendUsageTestEmail, testGemini } from "@/server/actions/admin";
 
 export type UsageLimits = {
   alertPct: number;
@@ -67,6 +67,30 @@ export function UsageLimitsForm({ initial }: { initial: UsageLimits }) {
         {pending && <LoaderCircle className="animate-spin" />} Save limits
       </Button>
     </form>
+  );
+}
+
+export function TestGeminiButton() {
+  const [pending, start] = useTransition();
+  const router = useRouter();
+  return (
+    <Button
+      type="button"
+      variant="outline"
+      size="sm"
+      className="mt-3 self-start rounded-full"
+      disabled={pending}
+      onClick={() =>
+        start(async () => {
+          const res = await testGemini();
+          if (!res.ok) return void toast.error(res.error, { duration: 8000 });
+          toast.success(res.message);
+          router.refresh();
+        })
+      }
+    >
+      {pending ? <LoaderCircle className="animate-spin" /> : <Sparkles />} Test Gemini
+    </Button>
   );
 }
 

@@ -9,6 +9,7 @@ import { auth } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { requireUser } from "@/lib/session";
 import { canOpenDot, getAccess } from "@/server/access";
+import { issueCertificate } from "@/server/certificates";
 import {
   cancelSubscription,
   createOneOffCheckout,
@@ -83,6 +84,21 @@ export async function enrol(pathId: string): Promise<ActionResult> {
   revalidatePath("/dashboard");
   revalidatePath("/my-paths");
   return { ok: true, message: "Enrolled — your progress is now tracked." };
+}
+
+/**
+ * Issues the student's certificate for a finished path. Eligibility is checked
+ * server-side in issueCertificate, so a crafted call can't mint one early.
+ */
+export async function claimCertificate(pathId: string, recipientName: string): Promise<ActionResult & { code?: string }> {
+  const user = await requireUser();
+  const res = await issueCertificate(user.id, pathId, recipientName);
+  if (!res.ok) return { ok: false, error: res.error };
+  const path = await db.careerPath.findUnique({ where: { id: pathId }, select: { slug: true } });
+  if (path) revalidatePath(`/learn/${path.slug}`, "layout");
+  revalidatePath("/my-paths");
+  revalidatePath("/dashboard");
+  return { ok: true, code: res.code, message: res.created ? "Certificate issued — it's yours to download." : "You already have this certificate." };
 }
 
 export async function leavePath(pathId: string): Promise<ActionResult> {

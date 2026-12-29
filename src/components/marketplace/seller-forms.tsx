@@ -133,7 +133,7 @@ export type EditorProject = {
 
 const mb = (n: number) => `${(n / 1024 / 1024).toFixed(1)} MB`;
 
-export function ListingEditor({ project, limits }: { project: EditorProject | null; limits: { min: number; max: number; commissionPct: number } }) {
+export function ListingEditor({ project, limits, official = false }: { project: EditorProject | null; limits: { min: number; max: number; commissionPct: number }; official?: boolean }) {
   const router = useRouter();
   const [pending, start] = useTransition();
   const [domainTags, setDomainTags] = useState<string[]>(project?.domainTags ?? []);
@@ -152,7 +152,7 @@ export function ListingEditor({ project, limits }: { project: EditorProject | nu
     if (!project || !file) return;
     setUploadingKind(kind);
     try {
-      const up = await upload(file, kind === "SOURCE" ? "project-source" : "project-image", project.id);
+      const up = await upload(file, kind === "SOURCE" ? "project-source" : "project-image", project.id, kind);
       const res = await attachProjectFile(project.id, { key: up.key, name: up.name, mime: up.mime, kind });
       if (!res.ok) toast.error(res.error);
       else toast.success(res.message);
@@ -215,7 +215,10 @@ export function ListingEditor({ project, limits }: { project: EditorProject | nu
               <option value="ADVANCED">Advanced</option>
             </select>
           </Field>
-          <Field label={`Price (₹${limits.min}–₹${limits.max})`} hint={`You earn ₹${Math.max(0, price - Math.round((price * limits.commissionPct) / 100))} per sale after ${limits.commissionPct}% commission`}>
+          <Field
+            label={`Price (₹${limits.min}–₹${limits.max})`}
+            hint={official ? "The full price goes to Destiny Dots — no commission, no payout" : `You earn ₹${Math.max(0, price - Math.round((price * limits.commissionPct) / 100))} per sale after ${limits.commissionPct}% commission`}
+          >
             <Input type="number" min={limits.min} max={limits.max} value={price} onChange={(e) => setPrice(Number(e.target.value))} />
           </Field>
           <Field label="Live demo (optional)">

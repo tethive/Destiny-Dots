@@ -1,16 +1,26 @@
 import type { Metadata } from "next";
-import { DeleteContentButton, JobEditor } from "@/components/admin/content-editors";
+import { DeleteContentButton, JobEditor, RecheckJobsButton } from "@/components/admin/content-editors";
 import { PageHeader } from "@/components/app/page-header";
 import { Badge } from "@/components/ui/badge";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { db } from "@/lib/db";
 import { levelLabels, workModeLabels } from "@/lib/labels";
 import { requireAdmin } from "@/lib/session";
+import { PURGE_AFTER_DAYS } from "@/server/job-health";
 
 export const metadata: Metadata = { title: "Job listings" };
 
 // yyyy-mm-dd in IST, for <input type="date">
 const dateInput = (d: Date | null) => (d ? new Date(d.getTime() + 330 * 60_000).toISOString().slice(0, 10) : "");
+
+const deadLabels: Record<string, string> = { gone: "Link dead", expired: "Expired", delisted: "Delisted" };
+
+function ago(d: Date) {
+  const days = Math.floor((Date.now() - d.getTime()) / 86_400_000);
+  if (days > 1) return `${days} days ago`;
+  const hours = Math.floor((Date.now() - d.getTime()) / 3_600_000);
+  return hours >= 1 ? `${hours}h ago` : "just now";
+}
 
 export default async function AdminJobsPage() {
   await requireAdmin();
@@ -22,7 +32,16 @@ export default async function AdminJobsPage() {
 
   return (
     <div className="mx-auto max-w-7xl">
-      <PageHeader title="Job listings" description="Curated openings. Refresh weekly so students always see live roles." actions={<JobEditor paths={paths} />} />
+      <PageHeader
+        title="Job listings"
+        description={`Checked nightly. A listing whose link returns 404 or 410 is hidden at once; imported ones are deleted after ${PURGE_AFTER_DAYS} days hidden unless a student saved them.`}
+        actions={
+          <>
+            <RecheckJobsButton />
+            <JobEditor paths={paths} />
+          </>
+        }
+      />
       <div className="overflow-hidden rounded-2xl border bg-card shadow-xs">
         <div className="overflow-x-auto">
           <Table>
@@ -53,12 +72,21 @@ export default async function AdminJobsPage() {
                     <TableCell className="text-sm whitespace-nowrap">{levelLabels[j.level]}</TableCell>
                     <TableCell className="text-right tabular-nums">{j._count.saves}</TableCell>
                     <TableCell className="whitespace-nowrap">
-                      <Badge variant={expired ? "destructive" : j.isPublished ? "default" : "secondary"}>{expired ? "Expired" : j.isPublished ? "Live" : "Hidden"}</Badge>
+                      <Badge variant={expired || j.deadSince ? "destructive" : j.isPublished ? "default" : "secondary"}>
+                        {j.deadSince ? deadLabels[j.deadReason ?? ""] ?? "Dead link" : expired ? "Expired" : j.isPublished ? "Live" : "Hidden"}
+                      </Badge>
                       {j.isSample && (
                         <Badge variant="outline" className="ml-1">
                           Sample
                         </Badge>
                       )}
+                      <span className="block text-xs text-muted-foreground">
+                        {j.deadSince
+                          ? `Hidden ${ago(j.deadSince)}${j._count.saves > 0 ? " · kept, students saved it" : j.source === "manual" ? " · kept, added by hand" : ` · deleted after ${PURGE_AFTER_DAYS} days`}`
+                          : j.lastCheckedAt
+                            ? `Link checked ${ago(j.lastCheckedAt)}`
+                            : "Not checked yet"}
+                      </span>
                     </TableCell>
                     <TableCell className="pr-5 text-right whitespace-nowrap">
                       <JobEditor

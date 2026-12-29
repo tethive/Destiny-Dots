@@ -39,37 +39,38 @@ model User {
   /// Set when the student deletes their account (personal data is removed, billing records kept).
   deletedAt     DateTime?
 
-  sessions         Session[]
-  accounts         Account[]
-  profile          Profile?
-  enrollments      Enrollment[]
-  progress         Progress[]
-  bookmarks        Bookmark[]
-  quizAttempts     QuizAttempt[]
-  orders           Order[]
-  subscriptions    Subscription[]
-  entitlements     Entitlement[]
-  resume           Resume?
-  waitlist         MarketplaceWaitlist?
-  auditLogs        AuditLog[]           @relation("AuditActor")
-  savedJobs        SavedJob[]
-  invoices         Invoice[]
-  contactMessages  ContactMessage[]
-  sellerProfile    SellerProfile?
-  projects         Project[]
-  projectPurchases ProjectPurchase[]
-  projectReviews   ProjectReview[]
-  payouts          Payout[]
-  interviewPrefs   InterviewPreference?
-  testAttempts     TestAttempt[]
-  interviews       InterviewSession[]
-  resumeUploads    ResumeUpload[]
-  ragDocuments     RagDocument[]
-  ragRetrievals    RagRetrievalLog[]
-
-  @@map("user")
+  sessions          Session[]
+  accounts          Account[]
+  profile           Profile?
+  enrollments       Enrollment[]
+  progress          Progress[]
+  bookmarks         Bookmark[]
+  quizAttempts      QuizAttempt[]
+  orders            Order[]
+  subscriptions     Subscription[]
+  entitlements      Entitlement[]
+  resume            Resume?
+  waitlist          MarketplaceWaitlist?
+  auditLogs         AuditLog[]             @relation("AuditActor")
+  savedJobs         SavedJob[]
+  invoices          Invoice[]
+  contactMessages   ContactMessage[]
+  sellerProfile     SellerProfile?
+  projects          Project[]
+  projectPurchases  ProjectPurchase[]
+  projectReviews    ProjectReview[]
+  payouts           Payout[]
+  interviewPrefs    InterviewPreference?
+  testAttempts      TestAttempt[]
+  interviews        InterviewSession[]
+  resumeUploads     ResumeUpload[]
+  ragDocuments      RagDocument[]
+  ragRetrievals     RagRetrievalLog[]
+  certificates      Certificate[]
   questionBookmarks TestQuestionBookmark[]
   questionReports   TestQuestionReport[]
+
+  @@map("user")
 }
 
 model Session {
@@ -189,20 +190,21 @@ enum Level {
 }
 
 model CareerPath {
-  id          String       @id @default(cuid())
-  slug        String       @unique
-  domainTag   String
-  title       String
-  summary     String
-  level       Level        @default(BEGINNER)
-  duration    String
-  roles       String[]
-  outcomes    String[]
-  isPublished Boolean      @default(false)
-  createdAt   DateTime     @default(now())
-  updatedAt   DateTime     @updatedAt
-  dots        Dot[]
-  enrollments Enrollment[]
+  id           String        @id @default(cuid())
+  slug         String        @unique
+  domainTag    String
+  title        String
+  summary      String
+  level        Level         @default(BEGINNER)
+  duration     String
+  roles        String[]
+  outcomes     String[]
+  isPublished  Boolean       @default(false)
+  createdAt    DateTime      @default(now())
+  updatedAt    DateTime      @updatedAt
+  dots         Dot[]
+  enrollments  Enrollment[]
+  certificates Certificate[]
 
   @@index([domainTag, isPublished])
 }
@@ -612,30 +614,37 @@ enum WorkMode {
 }
 
 model JobListing {
-  id          String          @id @default(cuid())
-  title       String
-  company     String
-  location    String
-  workMode    WorkMode
-  level       ExperienceLevel
-  domainTags  String[]
-  pathSlugs   String[]
-  url         String
-  salary      String?
-  description String?
-  postedAt    DateTime        @default(now())
-  expiresAt   DateTime?
-  isPublished Boolean         @default(true)
-  isSample    Boolean         @default(false)
+  id            String          @id @default(cuid())
+  title         String
+  company       String
+  location      String
+  workMode      WorkMode
+  level         ExperienceLevel
+  domainTags    String[]
+  pathSlugs     String[]
+  url           String
+  salary        String?
+  description   String?
+  postedAt      DateTime        @default(now())
+  expiresAt     DateTime?
+  isPublished   Boolean         @default(true)
+  isSample      Boolean         @default(false)
   /// "manual" or an import provider such as "adzuna", "remotive", "jooble"
-  source      String          @default("manual")
-  externalId  String?
-  createdAt   DateTime        @default(now())
-  updatedAt   DateTime        @updatedAt
-  saves       SavedJob[]
+  source        String          @default("manual")
+  externalId    String?
+  /// Last time the liveness check looked at this URL.
+  lastCheckedAt DateTime?
+  /// When the listing was first found dead. Cleared if it comes back.
+  deadSince     DateTime?
+  /// Why it came down: "expired", "gone" (404/410) or "delisted" (dropped by the feed).
+  deadReason    String?
+  createdAt     DateTime        @default(now())
+  updatedAt     DateTime        @updatedAt
+  saves         SavedJob[]
 
   @@unique([source, externalId])
   @@index([isPublished, postedAt])
+  @@index([deadSince])
 }
 
 model SavedJob {
@@ -771,6 +780,9 @@ model Project {
   techStack       String[]
   level           Level             @default(BEGINNER)
   priceInr        Int
+  /// A first-party listing sold by Destiny Dots itself: no commission is taken
+  /// and no payout is owed, because the seller and the platform are the same.
+  isOfficial      Boolean           @default(false)
   demoUrl         String?
   status          ProjectStatus     @default(DRAFT)
   rejectionReason String?
@@ -884,6 +896,31 @@ enum MessageStatus {
   SPAM
 }
 
+/**
+ * Issued once a student completes every dot in a path. The title, name and dot
+ * count are copied in rather than joined: a certificate has to keep saying what
+ * it said on the day it was issued, even after the path is renamed or re-scoped.
+ */
+model Certificate {
+  id           String     @id @default(cuid())
+  /// Printed on the certificate and used by the public verify page.
+  code         String     @unique
+  userId       String
+  user         User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  pathId       String
+  path         CareerPath @relation(fields: [pathId], references: [id], onDelete: Cascade)
+  pathTitle    String
+  recipient    String
+  dotCount     Int
+  issuedAt     DateTime   @default(now())
+  /// Set by an admin when a certificate has to be withdrawn; verification then fails.
+  revokedAt    DateTime?
+  revokeReason String?
+
+  @@unique([userId, pathId])
+  @@index([pathId])
+}
+
 model ContactMessage {
   id        String        @id @default(cuid())
   name      String
@@ -939,6 +976,7 @@ model UsageCounter {
   @@id([provider, metric, day])
   @@index([day])
 }
+
 /**
  * --------------------------------------------------------------------------
  */
@@ -1021,9 +1059,15 @@ enum RagStatus {
   FAILED
 }
 
-/* -------------------------------------------------------------------------- */
-/* Targets: the company and role a student is preparing for                     */
-/* -------------------------------------------------------------------------- */
+/**
+ * --------------------------------------------------------------------------
+ */
+/**
+ * Targets: the company and role a student is preparing for
+ */
+/**
+ * --------------------------------------------------------------------------
+ */
 
 model InterviewCompany {
   id             String   @id @default(cuid())
@@ -1085,9 +1129,15 @@ model InterviewPreference {
   updatedAt       DateTime          @updatedAt
 }
 
-/* -------------------------------------------------------------------------- */
-/* Written tests                                                                */
-/* -------------------------------------------------------------------------- */
+/**
+ * --------------------------------------------------------------------------
+ */
+/**
+ * Written tests
+ */
+/**
+ * --------------------------------------------------------------------------
+ */
 
 /// Admin-defined shape of a test: how many questions, how long, how it scores.
 model TestTemplate {
@@ -1123,27 +1173,27 @@ model TestCategory {
 }
 
 model TestQuestion {
-  id            String         @id @default(cuid())
-  categoryId    String
-  category      TestCategory   @relation(fields: [categoryId], references: [id], onDelete: Cascade)
-  section       TestSection    @default(GENERAL)
-  topic         String?
-  text          String
-  optionA       String
-  optionB       String
-  optionC       String
-  optionD       String
-  correctOption AnswerOption   @default(A)
-  explanation   String?
+  id             String         @id @default(cuid())
+  categoryId     String
+  category       TestCategory   @relation(fields: [categoryId], references: [id], onDelete: Cascade)
+  section        TestSection    @default(GENERAL)
+  topic          String?
+  text           String
+  optionA        String
+  optionB        String
+  optionC        String
+  optionD        String
+  correctOption  AnswerOption   @default(A)
+  explanation    String?
   /// Charts, tables and passages a data-interpretation question needs.
-  supportingData Json          @default("{}")
-  difficulty    PrepDifficulty @default(MEDIUM)
+  supportingData Json           @default("{}")
+  difficulty     PrepDifficulty @default(MEDIUM)
   /// Rough minutes a candidate should need; used to size a paper.
-  minutes       Int            @default(1)
-  isActive      Boolean        @default(true)
-  isSample      Boolean        @default(false)
-  createdAt     DateTime       @default(now())
-  updatedAt     DateTime       @updatedAt
+  minutes        Int            @default(1)
+  isActive       Boolean        @default(true)
+  isSample       Boolean        @default(false)
+  createdAt      DateTime       @default(now())
+  updatedAt      DateTime       @updatedAt
 
   answers   TestAnswer[]
   bookmarks TestQuestionBookmark[]
@@ -1210,9 +1260,15 @@ model TestAnswer {
   @@index([questionId])
 }
 
-/* -------------------------------------------------------------------------- */
-/* Mock interviews                                                              */
-/* -------------------------------------------------------------------------- */
+/**
+ * --------------------------------------------------------------------------
+ */
+/**
+ * Mock interviews
+ */
+/**
+ * --------------------------------------------------------------------------
+ */
 
 /// Curated opening questions. The AI asks follow-ups from these, never instead.
 model InterviewQuestion {
@@ -1277,35 +1333,35 @@ model InterviewSession {
 
 /// One question and the answer given to it.
 model InterviewAnswer {
-  id           String         @id @default(cuid())
+  id           String           @id @default(cuid())
   sessionId    String
   session      InterviewSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
   order        Int
   questionText String
   answerText   String?
-  stage        InterviewStage @default(CORE)
-  isFollowUp   Boolean        @default(false)
-  difficulty   PrepDifficulty @default(MEDIUM)
+  stage        InterviewStage   @default(CORE)
+  isFollowUp   Boolean          @default(false)
+  difficulty   PrepDifficulty   @default(MEDIUM)
   /// What the retriever supplied when this question was written.
   contextNote  String?
-  secondsSpent Int            @default(0)
-  createdAt    DateTime       @default(now())
+  secondsSpent Int              @default(0)
+  createdAt    DateTime         @default(now())
 
   @@unique([sessionId, order])
 }
 
 /// The conversation as the student saw it, including the AI's own turns.
 model InterviewMessage {
-  id          String           @id @default(cuid())
-  sessionId   String
-  session     InterviewSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
-  role        MessageRole      @default(INTERVIEWER)
-  content     String
-  stage       InterviewStage   @default(CORE)
-  isFollowUp  Boolean          @default(false)
+  id         String           @id @default(cuid())
+  sessionId  String
+  session    InterviewSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  role       MessageRole      @default(INTERVIEWER)
+  content    String
+  stage      InterviewStage   @default(CORE)
+  isFollowUp Boolean          @default(false)
   /// RagChunk ids that grounded this turn, for the admin RAG monitor.
-  chunkIds    String[]
-  createdAt   DateTime         @default(now())
+  chunkIds   String[]
+  createdAt  DateTime         @default(now())
 
   @@index([sessionId, createdAt])
 }
@@ -1334,9 +1390,15 @@ model InterviewReport {
   createdAt         DateTime         @default(now())
 }
 
-/* -------------------------------------------------------------------------- */
-/* Resume upload, parsing and ATS                                               */
-/* -------------------------------------------------------------------------- */
+/**
+ * --------------------------------------------------------------------------
+ */
+/**
+ * Resume upload, parsing and ATS
+ */
+/**
+ * --------------------------------------------------------------------------
+ */
 
 /// An uploaded CV. Distinct from Resume, which is the builder's own document.
 /// The file itself lives in R2 under fileKey; never in the database.
@@ -1394,9 +1456,15 @@ model ResumeParsed {
   updatedAt                 DateTime     @updatedAt
 }
 
-/* -------------------------------------------------------------------------- */
-/* Retrieval (RAG)                                                              */
-/* -------------------------------------------------------------------------- */
+/**
+ * --------------------------------------------------------------------------
+ */
+/**
+ * Retrieval (RAG)
+ */
+/**
+ * --------------------------------------------------------------------------
+ */
 
 /// Admin-written interview knowledge: company notes, topic primers, model
 /// answers. Indexed into RagDocument so the AI can ground its questions.
@@ -1451,12 +1519,12 @@ model RagDocument {
 /// search runs inside Postgres — reading every row out to score it in Node is
 /// what makes retrieval expensive on a metered database.
 model RagChunk {
-  id         String      @id @default(cuid())
+  id         String                      @id @default(cuid())
   documentId String
-  document   RagDocument @relation(fields: [documentId], references: [id], onDelete: Cascade)
-  chunkIndex Int         @default(0)
+  document   RagDocument                 @relation(fields: [documentId], references: [id], onDelete: Cascade)
+  chunkIndex Int                         @default(0)
   text       String
-  metadata   Json        @default("{}")
+  metadata   Json                        @default("{}")
   embedding  Unsupported("vector(768)")?
 
   @@unique([documentId, chunkIndex])
@@ -1480,9 +1548,15 @@ model RagRetrievalLog {
   @@index([createdAt])
 }
 
-/* -------------------------------------------------------------------------- */
-/* AI plumbing                                                                  */
-/* -------------------------------------------------------------------------- */
+/**
+ * --------------------------------------------------------------------------
+ */
+/**
+ * AI plumbing
+ */
+/**
+ * --------------------------------------------------------------------------
+ */
 
 /// How the interview AI behaves. One active row; admins edit it in /admin/interview.
 model InterviewAiConfig {
@@ -1510,7 +1584,6 @@ model AiCache {
 
   @@index([expiresAt])
 }
-
 
 // ---------------------------------------------------------------------------
 // Interview prep — student depth and admin quality
@@ -1563,37 +1636,37 @@ model TestQuestionReport {
   resolvedById String?
   createdAt    DateTime             @default(now())
 
+  @@unique([questionId, userId])
   @@index([status, createdAt])
   @@index([questionId])
-  @@unique([questionId, userId])
 }
 
 /// A ready-made revision plan: "prepare for TCS" builds the paper and the
 /// interview for you instead of making a student guess the settings.
 model PrepPack {
-  slug            String           @id
+  slug            String            @id
   name            String
   /// One line shown on the card.
   tagline         String?
   description     String?
   companyId       String?
   company         InterviewCompany? @relation(fields: [companyId], references: [id], onDelete: SetNull)
-  categorySlug    String           @default("aptitude")
+  categorySlug    String            @default("aptitude")
   sections        TestSection[]
   difficulties    PrepDifficulty[]
-  questionCount   Int              @default(20)
-  durationMinutes Int              @default(20)
-  negativeMarking Boolean          @default(true)
+  questionCount   Int               @default(20)
+  durationMinutes Int               @default(20)
+  negativeMarking Boolean           @default(true)
   /// The mock round this pack suggests after the paper.
   interviewType   InterviewType?
   interviewRoleId String?
   /// Topics this pack drills, shown on the card and matched to resources.
   topics          String[]
-  sortOrder       Int              @default(0)
-  isActive        Boolean          @default(true)
-  isSample        Boolean          @default(false)
-  createdAt       DateTime         @default(now())
-  updatedAt       DateTime         @updatedAt
+  sortOrder       Int               @default(0)
+  isActive        Boolean           @default(true)
+  isSample        Boolean           @default(false)
+  createdAt       DateTime          @default(now())
+  updatedAt       DateTime          @updatedAt
 
   @@index([isActive, sortOrder])
 }

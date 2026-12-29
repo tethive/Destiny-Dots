@@ -4,6 +4,7 @@ import { db } from "@/lib/db";
 import { rateLimit } from "@/lib/security";
 import { getSession, isAdmin } from "@/lib/session";
 import { createUploadTarget, newObjectKey, validateUpload } from "@/lib/storage";
+import { checkUploadBudget } from "@/server/storage-quota";
 
 const bodySchema = z.object({
   purpose: z.enum(["resource", "project-source", "project-image", "resume"]),
@@ -11,6 +12,7 @@ const bodySchema = z.object({
   mime: z.string().trim().max(100),
   size: z.number().int().positive(),
   projectId: z.string().max(40).optional(),
+  kind: z.enum(["COVER", "SCREENSHOT", "SOURCE"]).optional(),
 });
 
 /**
@@ -43,6 +45,11 @@ export async function POST(request: Request) {
 
   const check = validateUpload(input.purpose, input.fileName, input.mime, input.size);
   if ("error" in check) return NextResponse.json({ error: check.error }, { status: 400 });
+
+  // Budgets are checked here rather than on attach: once the browser holds a
+  // presigned URL the bytes are already stored and already billable.
+  const budget = await checkUploadBudget({ purpose: input.purpose, size: input.size, projectId: input.projectId, kind: input.kind });
+  if ("error" in budget) return NextResponse.json({ error: budget.error }, { status: 413 });
 
   const owner = input.purpose === "resource" ? "admin" : input.purpose === "resume" ? user.id : input.projectId!;
   const key = newObjectKey(input.purpose, owner, check.ext);

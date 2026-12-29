@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { AlertTriangle, BadgeIndianRupee, CheckCircle2, RotateCcw, Sparkles } from "lucide-react";
-import { CouponForm, CouponToggle, RefundButton } from "@/components/admin/payment-actions";
+import { CouponDeleteButton, CouponForm, CouponToggle, RefundButton } from "@/components/admin/payment-actions";
 import { FilterSelect } from "@/components/app/filter-select";
 import { PageHeader, StatCard } from "@/components/app/page-header";
 import { Badge } from "@/components/ui/badge";
@@ -56,7 +56,7 @@ export default async function AdminPaymentsPage(props: PageProps<"/admin/payment
         </p>
       )}
 
-      <section className="rounded-2xl border bg-card shadow-xs">
+      <section className="min-w-0 rounded-2xl border bg-card shadow-xs">
         <div className="flex flex-wrap items-center justify-between gap-3 p-5 pb-3">
           <h2 className="font-semibold">Transactions</h2>
           <FilterSelect
@@ -115,22 +115,24 @@ export default async function AdminPaymentsPage(props: PageProps<"/admin/payment
       </section>
 
       <div className="grid gap-6 lg:grid-cols-[1fr_1.3fr]">
-        <section className="rounded-2xl border bg-card p-5 shadow-xs">
+        <section className="min-w-0 rounded-2xl border bg-card p-5 shadow-xs">
           <h2 className="font-semibold">Create coupon</h2>
           <p className="mt-1 text-sm text-muted-foreground">Percentage discounts for one-off unlocks.</p>
           <CouponForm paths={paths} />
         </section>
 
-        <section className="rounded-2xl border bg-card shadow-xs">
+        <section className="min-w-0 rounded-2xl border bg-card shadow-xs">
           <h2 className="p-5 pb-3 font-semibold">Coupons</h2>
-          <Table>
+          <div className="overflow-x-auto">
+            <Table>
             <TableHeader>
               <TableRow>
                 <TableHead className="pl-5">Code</TableHead>
                 <TableHead className="text-right">Off</TableHead>
                 <TableHead className="text-right">Used</TableHead>
                 <TableHead>Expires</TableHead>
-                <TableHead className="pr-5 text-right">Active</TableHead>
+                <TableHead className="text-right">Active</TableHead>
+                <TableHead className="pr-5" />
               </TableRow>
             </TableHeader>
             <TableBody>
@@ -148,20 +150,24 @@ export default async function AdminPaymentsPage(props: PageProps<"/admin/payment
                   <TableCell className="whitespace-nowrap text-muted-foreground">
                     {c.expiresAt ? c.expiresAt.toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" }) : "Never"}
                   </TableCell>
-                  <TableCell className="pr-5 text-right">
+                  <TableCell className="text-right">
                     <CouponToggle id={c.id} active={c.isActive} />
+                  </TableCell>
+                  <TableCell className="pr-5 text-right">
+                    <CouponDeleteButton id={c.id} code={c.code} used={c.usedCount} />
                   </TableCell>
                 </TableRow>
               ))}
               {coupons.length === 0 && (
                 <TableRow>
-                  <TableCell colSpan={5} className="py-6 pl-5 text-muted-foreground">
+                  <TableCell colSpan={6} className="py-6 pl-5 text-muted-foreground">
                     <CheckCircle2 className="mr-1 inline size-4" /> No coupons yet.
                   </TableCell>
                 </TableRow>
               )}
             </TableBody>
-          </Table>
+            </Table>
+          </div>
         </section>
       </div>
     </div>

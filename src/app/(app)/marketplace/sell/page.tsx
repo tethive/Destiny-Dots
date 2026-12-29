@@ -26,6 +26,8 @@ export default async function SellPage() {
     sellerEarnings(user.id),
     db.payout.findMany({ where: { sellerId: user.id }, orderBy: { createdAt: "desc" }, take: 20 }),
   ]);
+  // An admin who never set up payout details sells on the platform's own behalf.
+  const official = !profile && user.role === "admin";
 
   return (
     <div className="mx-auto max-w-6xl space-y-8">
@@ -36,9 +38,13 @@ export default async function SellPage() {
         <PageHeader
           className="mb-0"
           title="Seller dashboard"
-          description={`List your projects, track sales and get paid to your UPI or bank account. Destiny Dots keeps ${settings.commissionPct}% per sale.`}
+          description={
+            official
+              ? "Your own listings, sold by Destiny Dots. No commission is taken and no payout is owed, so these never appear in the payouts queue."
+              : `List your projects, track sales and get paid to your UPI or bank account. Destiny Dots keeps ${settings.commissionPct}% per sale.`
+          }
           actions={
-            profile && (
+            (profile || official) && (
               <Button asChild size="lg" className="rounded-full">
                 <Link href="/marketplace/sell/new">
                   <Plus data-icon="inline-start" /> New listing
@@ -49,8 +55,21 @@ export default async function SellPage() {
         />
       </div>
 
-      {!profile ? (
-        <section className="rounded-2xl border bg-card p-6 shadow-xs">
+      {official ? (
+        // No payout form and no earnings tiles: an official listing is the
+        // platform's own, so there is nothing to pay out and nothing to hold.
+        <section className="min-w-0 rounded-2xl border bg-card p-6 shadow-xs">
+          <h2 className="text-lg font-semibold">Selling as Destiny Dots</h2>
+          <p className="mt-1 text-sm text-muted-foreground">
+            You&apos;re signed in as an admin without payout details, so anything you list here is sold by Destiny Dots itself — the full price is yours, there is no
+            commission and no payout to arrange. Listings publish as soon as you submit them, without going through review.
+          </p>
+          <p className="mt-3 text-sm text-muted-foreground">
+            To sell as yourself instead, with earnings paid to your own UPI or bank account, add payout details in Settings first.
+          </p>
+        </section>
+      ) : !profile ? (
+        <section className="min-w-0 rounded-2xl border bg-card p-6 shadow-xs">
           <h2 className="text-lg font-semibold">Set up selling</h2>
           <p className="mt-1 mb-5 text-sm text-muted-foreground">Tell buyers who you are and where to send your earnings. Bank and UPI details are encrypted and only used for payouts.</p>
           <SellerProfileForm commissionPct={settings.commissionPct} holdDays={settings.holdDays} />

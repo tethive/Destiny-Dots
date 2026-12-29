@@ -22,12 +22,17 @@ export const mimeFor = (file: File) => extensionMime[file.name.split(".").pop()?
 export function useUpload() {
   const [progress, setProgress] = useState<number | null>(null);
 
-  async function upload(file: File, purpose: "resource" | "project-source" | "project-image" | "resume", projectId?: string): Promise<UploadedFile> {
+  async function upload(
+    file: File,
+    purpose: "resource" | "project-source" | "project-image" | "resume",
+    projectId?: string,
+    kind?: "COVER" | "SCREENSHOT" | "SOURCE",
+  ): Promise<UploadedFile> {
     const mime = mimeFor(file);
     const res = await fetch("/api/uploads", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ purpose, fileName: file.name, mime, size: file.size, projectId }),
+      body: JSON.stringify({ purpose, fileName: file.name, mime, size: file.size, projectId, kind }),
     });
     const target = (await res.json()) as { key?: string; url?: string; error?: string };
     if (!res.ok || !target.key || !target.url) throw new Error(target.error ?? "Upload failed");

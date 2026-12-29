@@ -8,7 +8,10 @@ import { cn } from "@/lib/utils";
 
 export function Field({ label, hint, children, className }: { label: string; hint?: string; children: React.ReactNode; className?: string }) {
   return (
-    <div className={cn("space-y-1.5", className)}>
+    // min-w-0 so a Field in a two-column grid can shrink: an <input> carries an
+    // intrinsic width of about 20 characters, which otherwise forces the whole
+    // card wider than a phone screen.
+    <div className={cn("min-w-0 space-y-1.5", className)}>
       <Label>{label}</Label>
       {children}
       {hint && <p className="text-xs text-muted-foreground">{hint}</p>}

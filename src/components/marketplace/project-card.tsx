@@ -18,7 +18,9 @@ export function Stars({ value, count, className }: { value: number; count?: numb
 
 export function ProjectCard({ project: p, owned }: { project: ProjectCardData; owned?: boolean }) {
   const cover = p.files[0]?.key;
-  const seller = p.seller.sellerProfile?.displayName ?? p.seller.name;
+  // An official listing is sold by the platform, so it is credited to it
+  // rather than to whichever admin account happened to create the row.
+  const seller = p.isOfficial ? "Destiny Dots" : (p.seller.sellerProfile?.displayName ?? p.seller.name);
   return (
     <Link
       href={`/marketplace/${p.slug}`}

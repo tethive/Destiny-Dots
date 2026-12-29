@@ -16,6 +16,7 @@ export const projectCardSelect = {
   ratingCount: true,
   salesCount: true,
   approvedAt: true,
+  isOfficial: true,
   seller: { select: { name: true, sellerProfile: { select: { displayName: true } } } },
   files: { where: { kind: "COVER" }, select: { key: true }, take: 1 },
 } satisfies Prisma.ProjectSelect;
@@ -58,7 +59,8 @@ export async function sellerEarnings(sellerId: string) {
   const { holdDays } = await getSetting("marketplace");
   const releaseBefore = new Date(Date.now() - holdDays * 86_400_000);
   const purchases = await db.projectPurchase.findMany({
-    where: { project: { sellerId } },
+    // Official listings belong to the platform, so they never become a payout.
+    where: { project: { sellerId, isOfficial: false } },
     select: { id: true, sellerEarningInr: true, status: true, createdAt: true, payoutId: true, payout: { select: { status: true } } },
   });
   let onHold = 0;
@@ -88,7 +90,7 @@ export async function payableSellers() {
   const releaseBefore = new Date(Date.now() - holdDays * 86_400_000);
   const rows = await db.projectPurchase.groupBy({
     by: ["projectId"],
-    where: { status: "PAID", payoutId: null, createdAt: { lte: releaseBefore } },
+    where: { status: "PAID", payoutId: null, createdAt: { lte: releaseBefore }, project: { isOfficial: false } },
     _sum: { sellerEarningInr: true },
     _count: true,
   });

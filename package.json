@@ -23,7 +23,8 @@
     "prep:smoke": "tsx -r ./scripts/_allow-server-modules.cjs scripts/smoke-prep.ts",
     "audit:resources": "tsx -r ./scripts/_allow-server-modules.cjs scripts/audit-resource-rights.ts",
     "docs:pdf": "tsx scripts/md-to-pdf.ts",
-    "audit:resources:neon": "DATABASE_URL=\"$NEON_DATABASE_URL\" tsx -r ./scripts/_allow-server-modules.cjs scripts/audit-resource-rights.ts"
+    "audit:resources:neon": "DATABASE_URL=\"$NEON_DATABASE_URL\" tsx -r ./scripts/_allow-server-modules.cjs scripts/audit-resource-rights.ts",
+    "smoke:features": "tsx -r ./scripts/_allow-server-modules.cjs scripts/smoke-new-features.ts"
   },
   "dependencies": {
     "@aws-sdk/client-s3": "^3.1132.0",

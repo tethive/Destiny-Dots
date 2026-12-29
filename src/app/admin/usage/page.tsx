@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import { AlertTriangle, CheckCircle2, CircleDashed, ExternalLink, OctagonAlert } from "lucide-react";
 import { DailyEmailsChart } from "@/components/admin/charts";
-import { SendTestEmailButton, UsageLimitsForm } from "@/components/admin/usage-limits-form";
+import { SendTestEmailButton, TestGeminiButton, UsageLimitsForm } from "@/components/admin/usage-limits-form";
 import { PageHeader } from "@/components/app/page-header";
 import { requireAdmin } from "@/lib/session";
 import { cn } from "@/lib/utils";
@@ -86,7 +86,7 @@ export default async function AdminUsagePage() {
 
       <div className="grid gap-6 lg:grid-cols-2">
         {providers.map((p) => (
-          <section key={p.id} className="flex flex-col rounded-2xl border bg-card p-5 shadow-xs">
+          <section key={p.id} className="flex min-w-0 flex-col rounded-2xl border bg-card p-5 shadow-xs">
             <div className="flex items-start justify-between gap-3">
               <div>
                 <h2 className="font-semibold">{p.name}</h2>
@@ -110,20 +110,21 @@ export default async function AdminUsagePage() {
               ))}
             </ul>
             {p.id === "resend" && p.configured && <SendTestEmailButton />}
+            {p.id === "gemini" && p.configured && <TestGeminiButton />}
             {p.note && <p className="mt-auto pt-2 text-xs text-muted-foreground">{p.note}</p>}
           </section>
         ))}
       </div>
 
       <div className="space-y-6">
-        <section className="rounded-2xl border bg-card p-5 shadow-xs">
+        <section className="min-w-0 rounded-2xl border bg-card p-5 shadow-xs">
           <h2 className="font-semibold">Emails sent per day</h2>
           <p className="text-sm text-muted-foreground">Sent by the app · last 30 days · daily limit {limits.resendDaily.toLocaleString("en-IN")}</p>
           <div className="mt-4">
             <DailyEmailsChart data={emailSeries} limit={limits.resendDaily} />
           </div>
         </section>
-        <section className="rounded-2xl border bg-card p-5 shadow-xs">
+        <section className="min-w-0 rounded-2xl border bg-card p-5 shadow-xs">
           <h2 className="font-semibold">Limits</h2>
           <p className="mt-1 text-sm text-muted-foreground">When a meter reaches the warning level, the admin inbox gets one email that day.</p>
           <UsageLimitsForm initial={limits} />

@@ -1,4 +1,4 @@
-import { Award, BadgeIndianRupee, Bookmark, BookOpenCheck, Briefcase, ChartNoAxesCombined, Compass, CreditCard, FileText, FileUser, FolderKanban, Gauge, Inbox, Layers, LayoutDashboard, Library, MessageSquareText, Newspaper, Receipt, RefreshCw, Route, Settings, ShieldAlert, Store, Trophy, type LucideIcon, Users } from "lucide-react";
+import { Award, BadgeIndianRupee, Bookmark, BookOpenCheck, Briefcase, ChartNoAxesCombined, Compass, CreditCard, FileText, FileUser, FolderKanban, Gauge, Inbox, Layers, LayoutDashboard, Library, MessageSquareText, Newspaper, Receipt, RefreshCw, Route, Settings, ShieldAlert, Store, Trophy, Users, type LucideIcon } from "lucide-react";
 import { interviewPrepEnabled } from "@/lib/flags";
 
 export type NavItem = { href: string; label: string; icon: LucideIcon; badge?: string };
@@ -72,6 +72,7 @@ export const adminNav: NavGroup[] = [
       { href: "/admin/content/updates", label: "Tech updates", icon: Newspaper },
       { href: "/admin/content/jobs", label: "Job listings", icon: Briefcase },
       { href: "/admin/content/certifications", label: "Certifications", icon: BookOpenCheck },
+      { href: "/admin/certificates", label: "Issued certificates", icon: Award },
       ...(interviewPrepEnabled ? [{ href: "/admin/interview", label: "Interview bank", icon: MessageSquareText }] : []),
       { href: "/admin/content/imports", label: "Auto-imports", icon: RefreshCw },
     ],

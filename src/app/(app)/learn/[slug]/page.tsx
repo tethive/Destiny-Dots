@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Award, BarChart3, Briefcase, Check, ChevronRight, Clock, Layers, Sparkles } from "lucide-react";
+import { CertificateCard } from "@/components/app/certificate-card";
 import { EnrolButton, LearnDotList, UnlockButton } from "@/components/app/learn";
 import { DomainBadge, domainVars } from "@/components/domain";
 import { ProgressRing } from "@/components/progress-ring";
@@ -10,6 +11,7 @@ import { db } from "@/lib/db";
 import { formatINR } from "@/lib/pricing";
 import { requireUser } from "@/lib/session";
 import { canOpenDot, getAccess } from "@/server/access";
+import { certificateStatus } from "@/server/certificates";
 import { getPathOverview, levelName } from "@/server/catalog";
 import { getCompletedDotIds } from "@/server/learning";
 import { displayPrices } from "@/server/payments";
@@ -26,13 +28,14 @@ export default async function LearnPathPage(props: PageProps<"/learn/[slug]">) {
   const path = await getPathOverview(slug);
   if (!path || (!path.isPublished && user.role !== "admin")) notFound();
 
-  const [access, completed, enrollment, prices, certs, jobCount] = await Promise.all([
+  const [access, completed, enrollment, prices, certs, jobCount, certificate] = await Promise.all([
     getAccess(user.id),
     getCompletedDotIds(user.id),
     db.enrollment.findUnique({ where: { userId_pathId: { userId: user.id, pathId: path.id } } }),
     displayPrices(path.id),
     db.certificationGuide.findMany({ where: { isPublished: true, pathSlugs: { has: path.slug } }, select: { slug: true, name: true } }),
     db.jobListing.count({ where: { isPublished: true, pathSlugs: { has: path.slug } } }),
+    certificateStatus(user.id, path.id),
   ]);
 
   const domain = getDomain(path.domainTag)!;
@@ -122,6 +125,16 @@ export default async function LearnPathPage(props: PageProps<"/learn/[slug]">) {
         </section>
 
         <aside className="space-y-5 lg:sticky lg:top-20 lg:self-start">
+          {certificate.state !== "empty" && (
+            <CertificateCard
+              pathId={path.id}
+              code={certificate.state === "issued" && !certificate.revokedAt ? certificate.code : null}
+              ready={certificate.state === "ready"}
+              remaining={certificate.state === "incomplete" ? certificate.total - certificate.done : 0}
+              total={dots.length}
+              defaultName={user.name ?? ""}
+            />
+          )}
           {fullAccess ? (
             <div className="rounded-2xl border bg-card p-5 shadow-xs">
               <p className="flex items-center gap-2 font-semibold">

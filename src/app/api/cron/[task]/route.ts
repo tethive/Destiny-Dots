@@ -3,6 +3,7 @@ import { NextResponse } from "next/server";
 import { db } from "@/lib/db";
 import { env } from "@/lib/env";
 import { cleanupImports, importJobs, importUpdates } from "@/server/importers";
+import { checkJobListings, purgeDeadJobs } from "@/server/job-health";
 import { checkLinks } from "@/server/link-check";
 import { pruneCache } from "@/server/prep/ai";
 import { expireStaleInterviews } from "@/server/prep/interviews";
@@ -25,9 +26,12 @@ const tasks = {
   "import-jobs": async () => ({ reports: await importJobs() }),
   "import-updates": async () => ({ reports: await importUpdates() }),
   maintenance: async () => {
-    const [cleanup, links, abandoned, expiredTests, expiredInterviews, prunedAiCache, usage] = await Promise.all([
+    const [cleanup, links, jobs, abandoned, expiredTests, expiredInterviews, prunedAiCache, usage] = await Promise.all([
       cleanupImports(),
       checkLinks(undefined, 60),
+      // Hide listings whose URL has gone, then delete the ones that have been
+      // hidden long enough that nobody is waiting on them.
+      checkJobListings(40).then(async (checked) => ({ ...checked, purged: await purgeDeadJobs() })),
       // Checkouts that were opened but never paid.
       db.order.updateMany({ where: { status: "PENDING", createdAt: { lt: new Date(Date.now() - 2 * 86_400_000) } }, data: { status: "FAILED" } }),
       // Tests and interviews whose timer ran out while the tab was closed, so
@@ -37,7 +41,7 @@ const tasks = {
       pruneCache(),
       sendUsageAlertIfNeeded(),
     ]);
-    return { cleanup, links, abandonedOrders: abandoned.count, expiredTests, expiredInterviews, prunedAiCache, usage };
+    return { cleanup, links, jobs, abandonedOrders: abandoned.count, expiredTests, expiredInterviews, prunedAiCache, usage };
   },
 } as const;
 

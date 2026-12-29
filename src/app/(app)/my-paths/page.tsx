@@ -60,7 +60,7 @@ function PathGrid({ title, items }: { title: string; items: Awaited<ReturnType<t
           const tag = p.path.domainTag as DomainTag;
           const domain = getDomain(tag)!;
           return (
-            <div key={p.path.id} style={domainVars(tag)} className="flex flex-col rounded-2xl border bg-card p-5 shadow-xs">
+            <div key={p.path.id} style={domainVars(tag)} className="flex min-w-0 flex-col rounded-2xl border bg-card p-5 shadow-xs">
               <div className="flex items-start gap-4">
                 <ProgressRing value={p.percent} size={72} stroke={6} barClassName="stroke-[var(--d)]" label={`${p.percent}%`} />
                 <div className="min-w-0 flex-1">

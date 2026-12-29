@@ -30,9 +30,12 @@ export const uploadRules: Record<UploadPurpose, Rule> = {
       "video/mp4": ["mp4"],
     },
   },
-  "project-source": { maxBytes: 100 * 1024 * 1024, mimes: { "application/zip": ["zip"] } },
+  // These two are ceilings, not the caps sellers meet. The working limits are
+  // Admin → Marketplace (maxSourceMb / maxImageMb, 25 MB and 2 MB by default);
+  // nothing may be configured above the numbers here.
+  "project-source": { maxBytes: 200 * 1024 * 1024, mimes: { "application/zip": ["zip"] } },
   "project-image": {
-    maxBytes: 5 * 1024 * 1024,
+    maxBytes: 10 * 1024 * 1024,
     mimes: { "image/png": ["png"], "image/jpeg": ["jpg", "jpeg"], "image/webp": ["webp"] },
   },
   // A CV the student uploads for ATS review. Small on purpose: anything bigger

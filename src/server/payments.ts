@@ -237,7 +237,9 @@ export async function fulfillOrder(orderId: string, razorpayPaymentId: string | 
     let sale: { sellerId: string; title: string; earning: number } | null = null;
     if (order.scope === "PROJECT") {
       const project = await tx.project.findUniqueOrThrow({ where: { id: order.scopeId! } });
-      const commission = Math.round((order.amountInr * marketplace.commissionPct) / 100);
+      // An official listing is the platform's own: it keeps the whole sale and
+      // no payout is ever owed, so the commission is the full amount.
+      const commission = project.isOfficial ? order.amountInr : Math.round((order.amountInr * marketplace.commissionPct) / 100);
       const purchase = {
         amountInr: order.amountInr,
         commissionInr: commission,
@@ -252,7 +254,9 @@ export async function fulfillOrder(orderId: string, razorpayPaymentId: string | 
         create: { ...purchase, projectId: project.id, buyerId: order.userId },
       });
       await tx.project.update({ where: { id: project.id }, data: { salesCount: { increment: 1 } } });
-      sale = { sellerId: project.sellerId, title: project.title, earning: purchase.sellerEarningInr };
+      // No "you made a sale" email for an official listing — the admin already
+      // gets the order, and there are no earnings to report.
+      sale = project.isOfficial ? null : { sellerId: project.sellerId, title: project.title, earning: purchase.sellerEarningInr };
     } else {
       await tx.entitlement.create({
         data: { userId: order.userId, scope: order.scope, scopeId: order.scopeId, source: "ONE_TIME", orderId: order.id },

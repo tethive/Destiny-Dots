@@ -2,14 +2,14 @@
 
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import { LoaderCircle } from "lucide-react";
+import { LoaderCircle, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { EnumSelect, Field } from "@/components/admin/form-bits";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
 import { formatINR } from "@/lib/pricing";
-import { adminRefundOrder, createCoupon, setCouponActive } from "@/server/actions/admin";
+import { adminRefundOrder, createCoupon, deleteCoupon, setCouponActive } from "@/server/actions/admin";
 
 export function RefundButton({ orderId, amount }: { orderId: string; amount: number }) {
   const [pending, start] = useTransition();
@@ -49,6 +49,32 @@ export function CouponToggle({ id, active }: { id: string; active: boolean }) {
         })
       }
     />
+  );
+}
+
+export function CouponDeleteButton({ id, code, used }: { id: string; code: string; used: number }) {
+  const [pending, start] = useTransition();
+  const router = useRouter();
+  return (
+    <Button
+      variant="ghost"
+      size="icon"
+      className="size-8 text-muted-foreground hover:text-destructive"
+      disabled={pending}
+      aria-label={`Delete coupon ${code}`}
+      title={used > 0 ? "Coupons that have been used can only be switched off" : `Delete ${code}`}
+      onClick={() =>
+        confirm(`Delete coupon ${code}? This cannot be undone.`) &&
+        start(async () => {
+          const res = await deleteCoupon(id);
+          if (res.ok) toast.success(res.message);
+          else toast.error(res.error);
+          router.refresh();
+        })
+      }
+    >
+      {pending ? <LoaderCircle className="animate-spin" /> : <Trash2 />}
+    </Button>
   );
 }
 

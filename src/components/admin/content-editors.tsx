@@ -2,7 +2,7 @@
 
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import { LoaderCircle, Pencil, Plus, Trash2 } from "lucide-react";
+import { LoaderCircle, Pencil, Plus, RefreshCw, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { DomainMultiSelect, EnumSelect, Field, PathMultiSelect } from "@/components/admin/form-bits";
 import { Button } from "@/components/ui/button";
@@ -11,9 +11,32 @@ import { Sheet, SheetContent, SheetDescription, SheetFooter, SheetHeader, SheetT
 import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
 import { difficultyLabel, levelLabels, workModeLabels } from "@/lib/labels";
-import { deleteContent, saveCertification, saveJob, saveUpdate, type AdminResult } from "@/server/actions/admin";
+import { deleteContent, recheckJobs, saveCertification, saveJob, saveUpdate, type AdminResult } from "@/server/actions/admin";
 
 type PathRef = { slug: string; title: string };
+
+/** Checks every live listing's URL now rather than waiting for the nightly run. */
+export function RecheckJobsButton() {
+  const [pending, start] = useTransition();
+  const router = useRouter();
+  return (
+    <Button
+      variant="outline"
+      className="rounded-full"
+      disabled={pending}
+      onClick={() =>
+        start(async () => {
+          const res = await recheckJobs();
+          if (res.ok) toast.success(res.message);
+          else toast.error(res.error);
+          router.refresh();
+        })
+      }
+    >
+      {pending ? <LoaderCircle className="animate-spin" /> : <RefreshCw />} Check links
+    </Button>
+  );
+}
 
 function EditorSheet({
   title,

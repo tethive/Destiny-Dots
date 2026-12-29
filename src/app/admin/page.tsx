@@ -44,14 +44,14 @@ export default async function AdminOverviewPage() {
       </div>
 
       <div className="grid gap-6 lg:grid-cols-2">
-        <section className="rounded-2xl border bg-card p-5 shadow-xs">
+        <section className="min-w-0 rounded-2xl border bg-card p-5 shadow-xs">
           <h2 className="font-semibold">Signups</h2>
           <p className="text-sm text-muted-foreground">New student accounts per day, last 30 days</p>
           <div className="mt-4">
             <TrendChart data={o.series} dataKey="signups" label="Signups" />
           </div>
         </section>
-        <section className="rounded-2xl border bg-card p-5 shadow-xs">
+        <section className="min-w-0 rounded-2xl border bg-card p-5 shadow-xs">
           <h2 className="font-semibold">One-off revenue</h2>
           <p className="text-sm text-muted-foreground">Paid dot & path unlocks per day (INR), last 30 days</p>
           <div className="mt-4">
@@ -61,7 +61,7 @@ export default async function AdminOverviewPage() {
       </div>
 
       <div className="grid gap-6 lg:grid-cols-[1fr_1.4fr]">
-        <section className="rounded-2xl border bg-card p-5 shadow-xs">
+        <section className="min-w-0 rounded-2xl border bg-card p-5 shadow-xs">
           <h2 className="font-semibold">Top paths by enrolment</h2>
           {o.topPaths.length === 0 ? (
             <p className="mt-6 text-sm text-muted-foreground">No enrolments yet.</p>
@@ -72,7 +72,7 @@ export default async function AdminOverviewPage() {
           )}
         </section>
 
-        <section className="rounded-2xl border bg-card p-5 shadow-xs">
+        <section className="min-w-0 rounded-2xl border bg-card p-5 shadow-xs">
           <div className="flex flex-wrap items-end justify-between gap-2">
             <div>
               <h2 className="font-semibold">Drop-off heatmap</h2>
@@ -90,10 +90,10 @@ export default async function AdminOverviewPage() {
             <p className="mt-6 text-sm text-muted-foreground">No enrolments yet.</p>
           ) : (
             <div className="mt-4 overflow-x-auto">
-              <table className="w-full border-separate border-spacing-[3px] text-xs">
+              <table className="w-max min-w-full border-separate border-spacing-[3px] text-xs">
                 <thead>
                   <tr>
-                    <th className="text-left font-medium text-muted-foreground">Path</th>
+                    <th className="sticky left-0 z-10 bg-card text-left font-medium text-muted-foreground">Path</th>
                     {Array.from({ length: Math.max(...matrix.map((m) => m.dots.length)) }, (_, i) => (
                       <th key={i} className="w-7 font-mono font-normal text-muted-foreground">
                         {i + 1}
@@ -104,7 +104,7 @@ export default async function AdminOverviewPage() {
                 <tbody>
                   {matrix.map((row) => (
                     <tr key={row.path.id}>
-                      <th className="max-w-40 truncate pr-2 text-left font-medium" scope="row">
+                      <th className="sticky left-0 z-10 max-w-40 min-w-32 truncate bg-card pr-2 text-left font-medium" scope="row">
                         <Link href={`/admin/paths/${row.path.id}`} className="hover:underline">
                           {row.path.title}
                         </Link>

@@ -216,7 +216,11 @@ export function PendingPayoutActions({ payoutId, amountInr }: { payoutId: string
   );
 }
 
-export function MarketplaceSettingsForm({ initial }: { initial: { enabled: boolean; commissionPct: number; holdDays: number; minPayoutInr: number; minPriceInr: number; maxPriceInr: number } }) {
+export function MarketplaceSettingsForm({
+  initial,
+}: {
+  initial: { enabled: boolean; commissionPct: number; holdDays: number; minPayoutInr: number; minPriceInr: number; maxPriceInr: number; maxSourceMb: number; maxImageMb: number; maxProjectMb: number };
+}) {
   const [v, setV] = useState(initial);
   const { pending, run } = useRun();
   const num = (k: keyof typeof v) => (e: React.ChangeEvent<HTMLInputElement>) => setV({ ...v, [k]: Number(e.target.value) });
@@ -253,7 +257,18 @@ export function MarketplaceSettingsForm({ initial }: { initial: { enabled: boole
           </div>
         </Field>
       </div>
-      <p className="text-xs text-muted-foreground">Commission changes apply to new sales only.</p>
+      <div className="grid grid-cols-3 gap-3">
+        <Field label="Max ZIP (MB)">
+          <Input type="number" min={1} max={200} value={v.maxSourceMb} onChange={num("maxSourceMb")} />
+        </Field>
+        <Field label="Max image (MB)">
+          <Input type="number" min={1} max={10} value={v.maxImageMb} onChange={num("maxImageMb")} />
+        </Field>
+        <Field label="Max per project (MB)">
+          <Input type="number" min={5} max={1000} value={v.maxProjectMb} onChange={num("maxProjectMb")} />
+        </Field>
+      </div>
+      <p className="text-xs text-muted-foreground">Commission changes apply to new sales only. Storage caps apply to new uploads; files already stored are left alone.</p>
       <Button type="submit" disabled={pending} className="rounded-full">
         {pending && <LoaderCircle className="animate-spin" />} Save
       </Button>

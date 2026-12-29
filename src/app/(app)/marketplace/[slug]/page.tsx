@@ -57,7 +57,7 @@ export default async function ProjectPage(props: PageProps<"/marketplace/[slug]"
   const images = project.files.filter((f) => f.kind === "COVER" || f.kind === "SCREENSHOT").map((f) => f.key);
   const source = project.files.find((f) => f.kind === "SOURCE");
   const myReview = project.reviews.find((r) => r.buyerId === user.id);
-  const seller = project.seller.sellerProfile?.displayName ?? project.seller.name;
+  const seller = project.isOfficial ? "Destiny Dots" : (project.seller.sellerProfile?.displayName ?? project.seller.name);
   const disputeOpen = purchase && !purchase.dispute && purchase.status === "PAID" && !purchase.payoutId && purchase.createdAt > daysAgo(settings.holdDays);
 
   return (

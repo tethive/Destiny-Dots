@@ -140,7 +140,7 @@ export default async function DashboardPage() {
                       key={p.path.id}
                       href={`/learn/${p.path.slug}`}
                       style={domainVars(p.path.domainTag as DomainTag)}
-                      className="group flex items-center gap-4 rounded-2xl border bg-card p-4 shadow-xs transition-all duration-300 hover:-translate-y-0.5 hover:border-[color-mix(in_oklch,var(--d)_40%,var(--border))] hover:shadow-lg"
+                      className="group flex min-w-0 items-center gap-4 rounded-2xl border bg-card p-4 shadow-xs transition-all duration-300 hover:-translate-y-0.5 hover:border-[color-mix(in_oklch,var(--d)_40%,var(--border))] hover:shadow-lg"
                     >
                       <AnimatedRing value={p.percent} size={64} stroke={6} barClassName="stroke-[var(--d)]" label={`${p.percent}%`} delay={0.3 + i * 0.12} />
                       <div className="min-w-0">

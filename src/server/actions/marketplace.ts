@@ -11,6 +11,7 @@ import { deleteObject } from "@/lib/storage";
 import { hasPurchased, listZipEntries, readZipText } from "@/server/files";
 import { createProjectCheckout } from "@/server/payments";
 import { getSetting } from "@/server/settings";
+import { checkUploadBudget, forgetStorageTotal } from "@/server/storage-quota";
 import { verifyUploadedObject } from "@/server/uploads";
 
 export type MarketResult = { ok: true; message?: string; id?: string } | { ok: false; error: string };
@@ -101,7 +102,13 @@ export async function saveProject(
   const user = await requireUser();
   const settings = await requireMarketplace();
   const seller = await db.sellerProfile.findUnique({ where: { userId: user.id } });
-  if (!seller) return { ok: false, error: "Set up your seller profile first." };
+
+  // An admin with no payout profile is listing on the platform's own behalf:
+  // the house can't owe itself money, so the listing is official — no payout,
+  // no commission, no review queue. An admin who has deliberately set up payout
+  // details is selling as themselves and is treated like any other seller.
+  const official = !seller && user.role === "admin";
+  if (!seller && !official) return { ok: false, error: "Set up your seller profile first." };
 
   const schema = z.object({
     title: z.string().trim().min(6, "Give your project a descriptive title").max(90),
@@ -126,15 +133,16 @@ export async function saveProject(
 
   if (id) {
     const project = await ownProject(user.id, id);
-    // Edits to a live listing go back through review.
-    const status = project.status === "APPROVED" ? "PENDING" : project.status === "REJECTED" ? "DRAFT" : project.status;
+    // Edits to a live listing go back through review — except an official one,
+    // which the admin reviewing it wrote in the first place.
+    const status = project.isOfficial ? project.status : project.status === "APPROVED" ? "PENDING" : project.status === "REJECTED" ? "DRAFT" : project.status;
     await db.project.update({ where: { id }, data: { ...data, status, submittedAt: status === "PENDING" ? new Date() : project.submittedAt } });
     revalidatePath(`/marketplace/sell/${id}`);
     revalidatePath("/marketplace");
     return {
       ok: true,
       id,
-      message: project.status === "APPROVED" ? "Saved — your changes will go live after a quick review." : "Draft saved",
+      message: project.isOfficial ? "Saved" : project.status === "APPROVED" ? "Saved — your changes will go live after a quick review." : "Draft saved",
     };
   }
 
@@ -144,7 +152,7 @@ export async function saveProject(
   const base = ["sell", "purchases"].includes(raw) ? `${raw}-project` : raw;
   let slug = base;
   for (let n = 2; await db.project.findUnique({ where: { slug }, select: { id: true } }); n++) slug = `${base}-${n}`;
-  const project = await db.project.create({ data: { ...data, slug, sellerId: user.id } });
+  const project = await db.project.create({ data: { ...data, slug, sellerId: user.id, isOfficial: official } });
   revalidatePath("/marketplace/sell");
   return { ok: true, id: project.id, message: "Draft created — now add a cover image and your source files." };
 }
@@ -167,6 +175,15 @@ export async function attachProjectFile(projectId: string, input: z.input<typeof
   const verified = await verifyUploadedObject(f.key, purpose, f.mime);
   if ("error" in verified) return { ok: false, error: verified.error! };
 
+  // The presign check used the size the browser declared. This one uses the
+  // size the object actually has, so a client that lied about it still can't
+  // get past the budget.
+  const budget = await checkUploadBudget({ purpose, size: verified.size!, projectId, kind: f.kind });
+  if ("error" in budget) {
+    await deleteObject(f.key).catch(() => null);
+    return { ok: false, error: budget.error };
+  }
+
   if (f.kind === "SCREENSHOT" && (await db.projectFile.count({ where: { projectId, kind: "SCREENSHOT" } })) >= 6) {
     await deleteObject(f.key).catch(() => null);
     return { ok: false, error: "You can add up to 6 screenshots." };
@@ -177,7 +194,8 @@ export async function attachProjectFile(projectId: string, input: z.input<typeof
     await Promise.all(old.map((o) => deleteObject(o.key).catch(() => null)));
   }
   await db.projectFile.create({ data: { projectId, kind: f.kind, key: f.key, name: f.name, mime: f.mime, size: verified.size! } });
-  if (project.status === "APPROVED") await db.project.update({ where: { id: projectId }, data: { status: "PENDING", submittedAt: new Date() } });
+  forgetStorageTotal();
+  if (project.status === "APPROVED" && !project.isOfficial) await db.project.update({ where: { id: projectId }, data: { status: "PENDING", submittedAt: new Date() } });
   revalidatePath(`/marketplace/sell/${projectId}`);
   return { ok: true, message: "File added" };
 }
@@ -190,6 +208,7 @@ export async function removeProjectFile(fileId: string): Promise<MarketResult> {
   if (file.kind === "SOURCE" && bought > 0) return { ok: false, error: "Buyers rely on this archive — upload a replacement instead of removing it." };
   await db.projectFile.delete({ where: { id: fileId } });
   await deleteObject(file.key).catch(() => null);
+  forgetStorageTotal();
   revalidatePath(`/marketplace/sell/${file.project.id}`);
   return { ok: true, message: "File removed" };
 }
@@ -202,6 +221,18 @@ export async function submitProject(projectId: string): Promise<MarketResult> {
   const files = await db.projectFile.findMany({ where: { projectId }, select: { kind: true } });
   if (!files.some((f) => f.kind === "COVER")) return { ok: false, error: "Add a cover image before submitting." };
   if (!files.some((f) => f.kind === "SOURCE")) return { ok: false, error: "Upload your source code ZIP before submitting." };
+
+  // An official listing has no one to review it but its author, so it publishes
+  // straight away rather than sitting in a queue waiting for its own approval.
+  if (project.isOfficial) {
+    const now = new Date();
+    await db.project.update({ where: { id: projectId }, data: { status: "APPROVED", submittedAt: now, approvedAt: project.approvedAt ?? now, rejectionReason: null } });
+    revalidatePath("/marketplace/sell");
+    revalidatePath(`/marketplace/sell/${projectId}`);
+    revalidatePath("/marketplace");
+    return { ok: true, message: "Published to the marketplace." };
+  }
+
   await db.project.update({ where: { id: projectId }, data: { status: "PENDING", submittedAt: new Date(), rejectionReason: null } });
   await sendEmail(contactInbox(), projectSubmittedAdminTemplate({ title: project.title, seller: user.name, id: project.id }));
   revalidatePath("/marketplace/sell");
@@ -213,7 +244,11 @@ export async function archiveProject(projectId: string, archived: boolean): Prom
   const user = await requireUser();
   const project = await ownProject(user.id, projectId);
   if (archived) await db.project.update({ where: { id: projectId }, data: { status: "ARCHIVED" } });
-  else if (project.status === "ARCHIVED") await db.project.update({ where: { id: projectId }, data: { status: project.approvedAt ? "PENDING" : "DRAFT", submittedAt: new Date() } });
+  else if (project.status === "ARCHIVED")
+    await db.project.update({
+      where: { id: projectId },
+      data: { status: project.isOfficial ? "APPROVED" : project.approvedAt ? "PENDING" : "DRAFT", submittedAt: new Date() },
+    });
   revalidatePath("/marketplace/sell");
   revalidatePath("/marketplace");
   return { ok: true, message: archived ? "Listing hidden from the marketplace" : "Listing restored" };

@@ -35,7 +35,8 @@ export function TopPathsChart({ data }: { data: { title: string; enrolled: numbe
       <BarChart data={data} layout="vertical" margin={{ left: 0, right: 16 }} barCategoryGap={8}>
         <CartesianGrid horizontal={false} strokeDasharray="3 3" className="stroke-border" />
         <XAxis type="number" tickLine={false} axisLine={false} allowDecimals={false} fontSize={11} />
-        <YAxis type="category" dataKey="title" tickLine={false} axisLine={false} width={150} fontSize={11} />
+        {/* Path titles run long ("SOC Analyst (L1 → L2)"), so they are clipped rather than left to eat the plot area. */}
+        <YAxis type="category" dataKey="title" tickLine={false} axisLine={false} width={132} fontSize={11} tickFormatter={(v: string) => (v.length > 20 ? `${v.slice(0, 19)}…` : v)} />
         <ChartTooltip cursor={{ fillOpacity: 0.06 }} content={<ChartTooltipContent hideLabel={false} />} />
         <Bar dataKey="enrolled" fill="var(--color-enrolled)" radius={[0, 4, 4, 0]} maxBarSize={22} />
       </BarChart>

@@ -56,12 +56,12 @@ export default async function AdminSettingsPage() {
       <PageHeader title="Settings" description="Pricing, integrations and housekeeping." />
 
       <div className="grid gap-6 lg:grid-cols-2">
-        <section className="rounded-2xl border bg-card p-5 shadow-xs">
+        <section className="min-w-0 rounded-2xl border bg-card p-5 shadow-xs">
           <h2 className="font-semibold">Pricing</h2>
           <PricingForm initial={pricing} />
         </section>
 
-        <section className="rounded-2xl border bg-card p-5 shadow-xs">
+        <section className="min-w-0 rounded-2xl border bg-card p-5 shadow-xs">
           <h2 className="font-semibold">Integrations</h2>
           <p className="mt-1 text-sm text-muted-foreground">Secrets live in the server environment and are never shown here.</p>
           <ul className="mt-4 divide-y">
@@ -71,7 +71,8 @@ export default async function AdminSettingsPage() {
                   {i.ok ? <CheckCircle2 className="size-4 text-primary" /> : <CircleDashed className="size-4 text-muted-foreground" />}
                   {i.name}
                 </span>
-                <span className="text-right text-xs text-muted-foreground">{i.detail}</span>
+                {/* Keys and endpoints have no spaces to break at, so they must be told to wrap. */}
+                <span className="min-w-0 text-right text-xs break-all text-muted-foreground">{i.detail}</span>
               </li>
             ))}
           </ul>
@@ -80,13 +81,13 @@ export default async function AdminSettingsPage() {
           </p>
         </section>
 
-        <section className="rounded-2xl border bg-card p-5 shadow-xs">
+        <section className="min-w-0 rounded-2xl border bg-card p-5 shadow-xs">
           <h2 className="font-semibold">Business details</h2>
           <p className="mt-1 text-sm text-muted-foreground">Printed on every invoice.</p>
           <BusinessForm initial={business} />
         </section>
 
-        <section className="rounded-2xl border bg-card p-5 shadow-xs">
+        <section className="min-w-0 rounded-2xl border bg-card p-5 shadow-xs">
           <h2 className="font-semibold">Sample content</h2>
           <p className="mt-1 text-sm text-muted-foreground">Development placeholders that must be replaced before launch.</p>
           <dl className="mt-4 grid grid-cols-2 gap-3 text-sm sm:grid-cols-4">
@@ -113,7 +114,7 @@ export default async function AdminSettingsPage() {
           <p className="mt-3 text-xs text-muted-foreground">Sample resources stay attached to dots until you swap them for real links in the resource library.</p>
         </section>
 
-        <section className="rounded-2xl border bg-card p-5 shadow-xs">
+        <section className="min-w-0 rounded-2xl border bg-card p-5 shadow-xs">
           <h2 className="font-semibold">Admins</h2>
           <p className="mt-1 text-sm text-muted-foreground">
             Emails in <code className="rounded bg-muted px-1 py-0.5">ADMIN_EMAILS</code> become admins on sign-up. You can also promote a user from their profile.
@@ -131,7 +132,7 @@ export default async function AdminSettingsPage() {
         </section>
       </div>
 
-      <section className="rounded-2xl border bg-card shadow-xs">
+      <section className="min-w-0 rounded-2xl border bg-card shadow-xs">
         <h2 className="p-5 pb-3 font-semibold">Audit log</h2>
         <div className="overflow-x-auto">
           <Table>

@@ -86,6 +86,16 @@ export const settingSchemas = {
     minPayoutInr: z.number().int().min(0).default(500),
     minPriceInr: z.number().int().min(1).default(99),
     maxPriceInr: z.number().int().min(1).default(9999),
+    /**
+     * Storage caps. Object storage is the one resource a seller can exhaust on
+     * our behalf, so a project gets a budget rather than an unlimited quota. A
+     * source ZIP over 25 MB nearly always carries node_modules, a virtualenv or
+     * a build directory that the buyer would delete anyway. The ceilings in
+     * uploadRules (src/lib/storage.ts) bound whatever is set here.
+     */
+    maxSourceMb: z.number().int().min(1).max(200).default(25),
+    maxImageMb: z.number().int().min(1).max(10).default(2),
+    maxProjectMb: z.number().int().min(5).max(1000).default(60),
   }),
 } as const;
 

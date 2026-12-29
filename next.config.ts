@@ -33,7 +33,10 @@ const nextConfig: NextConfig = {
   // required from node_modules instead.
   serverExternalPackages: ["pdf-parse", "pdfjs-dist", "mammoth"],
   // The invoice PDF embeds the logo from disk.
-  outputFileTracingIncludes: { "/api/invoices/[number]/pdf": ["./public/brand/logo-badge.png"] },
+  outputFileTracingIncludes: {
+    "/api/invoices/[number]/pdf": ["./public/brand/logo-badge.png"],
+    "/api/certificates/[code]/pdf": ["./public/brand/logo-badge.png", "./public/brand/certificate-plate.png", "./public/fonts/GreatVibes-Regular.ttf"],
+  },
   async headers() {
     return [
       { source: "/:path*", headers: securityHeaders },
